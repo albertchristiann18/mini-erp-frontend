@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Frontend checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # shortcut: allow the existing 83 findings, lower the limit as they are resolved.
+      - run: npm run knip -- --max-issues 83
+      - run: npm run test
+      - run: npm run type-check
+      - run: npm run lint
+
+  gitleaks:
+    name: Gitleaks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan Git history for secrets
+        run: >-
+          docker run --rm --network none --volume "$PWD:/repo:ro"
+          ghcr.io/gitleaks/gitleaks:v8.30.1 git --redact=100 /repo
+
+  osv-scanner:
+    name: OSV-Scanner
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Download public npm advisory database
+        run: |
+          mkdir -p "$RUNNER_TEMP/osv/osv-scalibr/npm"
+          curl --fail --silent --show-error --retry 3 https://osv-vulnerabilities.storage.googleapis.com/npm/all.zip --output "$RUNNER_TEMP/osv/osv-scalibr/npm/all.zip"
+      - name: Scan package-lock.json for vulnerable dependencies
+        run: >-
+          docker run --rm --network none
+          --env OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=/db
+          --volume "$RUNNER_TEMP/osv:/db:ro"
+          --volume "$PWD/package-lock.json:/repo/package-lock.json:ro"
+          ghcr.io/google/osv-scanner:v2.7.1 scan source --offline --lockfile=/repo/package-lock.json

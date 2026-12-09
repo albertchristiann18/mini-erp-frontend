@@ -87,7 +87,7 @@ beforeEach(() => {
   mockUseUpdateProductSupplier.mockReturnValue({
     mutateAsync: mockMutateAsync,
     isPending: false,
-  } as any)
+  })
 })
 
 it('test_product_detail_shows_suppliers_section', () => {
