@@ -57,3 +57,16 @@ jobs:
           --volume "$RUNNER_TEMP/osv:/db:ro"
           --volume "$PWD/package-lock.json:/repo/package-lock.json:ro"
           ghcr.io/google/osv-scanner:v2.7.1 scan source --offline --lockfile=/repo/package-lock.json
+
+  ci-passed:
+    name: ci-passed
+    runs-on: ubuntu-latest
+    needs: [checks, gitleaks, osv-scanner]
+    if: ${{ always() }}
+    steps:
+      - name: Require every CI job to succeed
+        env:
+          CHECKS_RESULT: ${{ needs.checks.result }}
+          GITLEAKS_RESULT: ${{ needs.gitleaks.result }}
+          OSV_RESULT: ${{ needs['osv-scanner'].result }}
+        run: test "$CHECKS_RESULT" = success && test "$GITLEAKS_RESULT" = success && test "$OSV_RESULT" = success
