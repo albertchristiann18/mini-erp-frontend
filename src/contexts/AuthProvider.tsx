@@ -1,47 +1,41 @@
-import { createContext, useContext, useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { AuthUser, AuthTokens } from '../types/auth'
 import * as authApi from '../api/auth'
+import { AuthContext } from './AuthContext'
 
-interface AuthContextValue {
-  user: AuthUser | null
-  tokens: AuthTokens | null
-  isLoading: boolean
-  login: (username: string, password: string) => Promise<void>
-  logout: () => void
-  refreshUser: () => Promise<void>
+function parseStoredTokens(raw: string | null): AuthTokens | null {
+  try {
+    return raw ? JSON.parse(raw) as AuthTokens : null
+  } catch {
+    return null
+  }
 }
-
-const AuthContext = createContext<AuthContextValue | null>(null)
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient()
   const [user, setUser] = useState<AuthUser | null>(null)
-  const [tokens, setTokens] = useState<AuthTokens | null>(null)
-  const [isLoading, setIsLoading] = useState(true)
+  const [tokens, setTokens] = useState(() => parseStoredTokens(localStorage.getItem('tokens')))
+  const [restoreSession] = useState(Boolean(tokens))
+  const [isLoading, setIsLoading] = useState(restoreSession)
 
   // On mount, restore session from localStorage
   useEffect(() => {
-    const raw = localStorage.getItem('tokens')
-    if (!raw) {
-      setIsLoading(false)
+    if (!restoreSession) {
+      const raw = localStorage.getItem('tokens')
+      if (raw && !parseStoredTokens(raw)) {
+        localStorage.removeItem('tokens')
+      }
       return
     }
-    try {
-      const stored: AuthTokens = JSON.parse(raw)
-      setTokens(stored)
-      authApi.getMe()
-        .then(setUser)
-        .catch(() => {
-          localStorage.removeItem('tokens')
-          setTokens(null)
-        })
-        .finally(() => setIsLoading(false))
-    } catch {
-      localStorage.removeItem('tokens')
-      setIsLoading(false)
-    }
-  }, [])
+    authApi.getMe()
+      .then(setUser)
+      .catch(() => {
+        localStorage.removeItem('tokens')
+        setTokens(null)
+      })
+      .finally(() => setIsLoading(false))
+  }, [restoreSession])
 
   const login = useCallback(async (username: string, password: string) => {
     const newTokens = await authApi.login(username, password)
@@ -68,10 +62,4 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       {children}
     </AuthContext.Provider>
   )
-}
-
-export function useAuth() {
-  const ctx = useContext(AuthContext)
-  if (!ctx) throw new Error('useAuth must be used within AuthProvider')
-  return ctx
 }

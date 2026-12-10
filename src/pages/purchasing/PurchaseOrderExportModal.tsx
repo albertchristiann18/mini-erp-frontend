@@ -53,6 +53,14 @@ export function PurchaseOrderExportModal({ open, onClose, po }: Props) {
   )
 
   const [deselectedKeys, setDeselectedKeys] = useState<Set<string>>(new Set())
+  const [previousView, setPreviousView] = useState({ open, initialGroupByKey })
+  if (open !== previousView.open || initialGroupByKey !== previousView.initialGroupByKey) {
+    setPreviousView({ open, initialGroupByKey })
+    if (open) {
+      setGroupByKey(initialGroupByKey)
+      setDeselectedKeys(new Set())
+    }
+  }
 
   const selectedKeys = useMemo(
     () => new Set(allSubGroups.filter(sg => !deselectedKeys.has(sg.key)).map(sg => sg.key)),
@@ -86,17 +94,6 @@ export function PurchaseOrderExportModal({ open, onClose, po }: Props) {
     })
     return () => { cancelled = true }
   }, [open, po.id, allSubGroups, groupByKey])
-
-  useEffect(() => {
-    if (open) {
-      setDeselectedKeys(new Set())
-      setGroupByKey(initialGroupByKey)
-    }
-  }, [open, initialGroupByKey])
-
-  useEffect(() => {
-    setDeselectedKeys(new Set())
-  }, [groupByKey])
 
   const filteredSubGroups = useMemo(
     () => allSubGroups.filter(sg => selectedKeys.has(sg.key)),
@@ -137,8 +134,10 @@ export function PurchaseOrderExportModal({ open, onClose, po }: Props) {
   }, [allSubGroups])
 
   const handleGroupByChange = useCallback((key: string | null) => {
+    if (key === groupByKey) return
     setGroupByKey(key)
-  }, [])
+    setDeselectedKeys(new Set())
+  }, [groupByKey])
 
   return (
     <Dialog open={open} onOpenChange={o => !o && onClose()}>

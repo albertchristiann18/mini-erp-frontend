@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Frontend checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # shortcut: allow the existing 83 findings, lower the limit as they are resolved.
+      - run: npm run knip -- --max-issues 83
+      - run: npm run test
+      - run: npm run type-check
+      - run: npm run lint
+
+  gitleaks:
+    name: Gitleaks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan Git history for secrets
+        run: >-
+          docker run --rm --network none --volume "$PWD:/repo:ro"
+          ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          git --redact=100 /repo
+
+  osv-scanner:
+    name: OSV-Scanner
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Download public npm advisory database
+        run: |
+          mkdir -p "$RUNNER_TEMP/osv/osv-scalibr/npm"
+          curl --fail --silent --show-error --retry 3 https://osv-vulnerabilities.storage.googleapis.com/npm/all.zip --output "$RUNNER_TEMP/osv/osv-scalibr/npm/all.zip"
+      - name: Scan package-lock.json for vulnerable dependencies
+        run: >-
+          docker run --rm --network none
+          --env OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=/db
+          --volume "$RUNNER_TEMP/osv:/db:ro"
+          --volume "$PWD/package-lock.json:/repo/package-lock.json:ro"
+          ghcr.io/google/osv-scanner:v2.7.1@sha256:a70ffffc2bfd33482953e5d6b64c6fcdb30239717a07b0f0d3ab2859ce3e4cde
+          scan source --offline --lockfile=/repo/package-lock.json
+
+  workflow-security:
+    name: GitHub Actions checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Lint workflows with actionlint
+        run: >-
+          docker run --rm --network none --volume "$PWD:/repo:ro" --workdir /repo
+          docker.io/rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+      - name: Audit workflows with zizmor
+        run: >-
+          docker run --rm --network none --volume "$PWD:/repo:ro" --workdir /repo
+          ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516
+          --offline --strict-collection --format=github .github/workflows
+
+  ci-passed:
+    name: ci-passed
+    runs-on: ubuntu-latest
+    needs: [checks, gitleaks, osv-scanner, workflow-security]
+    if: ${{ always() }}
+    steps:
+      - name: Require every CI job to succeed
+        env:
+          CHECKS_RESULT: ${{ needs.checks.result }}
+          GITLEAKS_RESULT: ${{ needs.gitleaks.result }}
+          OSV_RESULT: ${{ needs['osv-scanner'].result }}
+          WORKFLOW_SECURITY_RESULT: ${{ needs['workflow-security'].result }}
+        run: >-
+          test "$CHECKS_RESULT" = success &&
+          test "$GITLEAKS_RESULT" = success &&
+          test "$OSV_RESULT" = success &&
+          test "$WORKFLOW_SECURITY_RESULT" = success
