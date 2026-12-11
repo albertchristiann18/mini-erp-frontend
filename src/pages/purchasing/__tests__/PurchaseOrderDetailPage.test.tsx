@@ -1,10 +1,12 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
 import { MemoryRouter } from 'react-router-dom'
 import { vi, it, expect, beforeEach, describe } from 'vitest'
+import type { ComponentProps } from 'react'
 import PurchaseOrderDetailPage from '../PurchaseOrderDetailPage'
+import type { VariantSearchSelect } from '../VariantSearchSelect'
 import { apiBaseUrl, registerBrowserBlobServer } from '../../../test/apiHookTestUtils'
 import { server } from '../../../test/mswServer'
 
@@ -37,23 +39,19 @@ vi.mock('../../../hooks/api/inventory', () => ({
 }))
 
 let mockIsStaff = false
+let mockVariantPriceHistory: [unitPrice: string | null, currency: string | null, discountedPrice: string | null]
 
 vi.mock('../../../contexts/AuthContext', () => ({
   useAuth: vi.fn(() => ({ user: { is_staff: mockIsStaff } })),
 }))
 
 vi.mock('../VariantSearchSelect', () => ({
-  VariantSearchSelect: ({ onSelect }: {
-    value: string
-    selectedLabel?: string
-    onSelect: (id: string, label: string, productId: string, productName: string, productSupplierLink: string | null, productPhotoUrl: string | null, lastUnitPriceForeign: string | null, lastCurrency: string | null) => void
-    placeholder?: string
-    supplierId?: string
-    excludeVariantIds?: Set<string>
-  }) => (
+  VariantSearchSelect: ({ onSelect, selectedLabel }: Pick<ComponentProps<typeof VariantSearchSelect>, 'onSelect' | 'selectedLabel'>) => (
     <div data-testid="variant-search-select" onClick={() =>
-      onSelect('v1', 'Red Variant (RED-001)', 'prod-1', 'Product A', null, null, null, null)}
-    />
+      onSelect('v1', 'Red Variant (RED-001)', 'prod-1', 'Product A', null, null, ...mockVariantPriceHistory)}
+    >
+      {selectedLabel}
+    </div>
   ),
 }))
 
@@ -153,9 +151,20 @@ function renderPage() {
   )
 }
 
+async function openAddItemsDialog() {
+  await userEvent.click(await screen.findByRole('button', { name: /^edit$/i }))
+  await userEvent.click(await screen.findByRole('button', { name: /^add item$/i }))
+  return within(await screen.findByRole('dialog', { name: /add items/i }))
+}
+
+function numberField(label: HTMLElement) {
+  return within(label.parentElement!).getByRole('spinbutton')
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   mockIsStaff = false
+  mockVariantPriceHistory = [null, null, null]
 })
 
 it('PO detail variant row shows photo upload when no photo', async () => {
@@ -624,38 +633,48 @@ it('renders one empty row on open', async () => {
   expect(screen.getAllByTestId('variant-search-select')).toHaveLength(1)
 })
 
-it('bulk price fills all rows', async () => {
+it.each([
+  { currency: 'CNY', expectedUnitPrice: 12.5, expectedDiscountedPrice: 10.5 },
+  { currency: 'USD', expectedUnitPrice: null, expectedDiscountedPrice: null },
+])('uses $currency variant prices only when they match the purchase order currency', async ({
+  currency, expectedUnitPrice, expectedDiscountedPrice,
+}) => {
+  mockIsStaff = true
+  mockVariantPriceHistory = ['12.5', currency, '10.5']
+  vi.mocked(usePurchaseOrder).mockReturnValue(hookResult({ ...basePo, has_discount: true }))
+  vi.mocked(useParams).mockReturnValue({ id: 'po-1' })
+
+  renderPage()
+
+  const dialog = await openAddItemsDialog()
+  await userEvent.click(dialog.getByTestId('variant-search-select'))
+
+  const unitPrice = numberField(dialog.getByText(/^Unit Price/))
+  const discountedPrice = numberField(dialog.getByText(/^Disc\. Price/))
+  expect(unitPrice).toHaveValue(expectedUnitPrice)
+  expect(discountedPrice).toHaveValue(expectedDiscountedPrice)
+})
+
+it('applies bulk price and quantity to every row', async () => {
   mockIsStaff = true
   vi.mocked(usePurchaseOrder).mockReturnValue(hookResult(basePo))
   vi.mocked(useParams).mockReturnValue({ id: 'po-1' })
 
   renderPage()
 
-  await waitFor(() => {
-    expect(screen.getByText('PO-001')).toBeInTheDocument()
-  })
+  const dialog = await openAddItemsDialog()
+  await userEvent.click(dialog.getByRole('button', { name: /add row/i }))
+  const bulkPrice = numberField(dialog.getByText(/^Bulk unit price/))
+  const bulkQuantity = numberField(dialog.getByText('Bulk qty'))
+  await userEvent.type(bulkPrice, '15.50')
+  await userEvent.type(bulkQuantity, '7')
 
-  await userEvent.click(screen.getByRole('button', { name: /edit/i }))
-  await userEvent.click(await screen.findByRole('button', { name: /add item/i }))
-
-  expect(await screen.findByRole('dialog', { name: /add items/i })).toBeInTheDocument()
-
-  // Add a second row first
-  await userEvent.click(screen.getByText(/add row/i))
-  await waitFor(() => {
-    expect(screen.getAllByTestId('variant-search-select')).toHaveLength(2)
-  })
-
-  // Type in bulk price
-  const [bulkInput] = screen.getAllByPlaceholderText('Apply to all rows')
-  await userEvent.clear(bulkInput)
-  await userEvent.type(bulkInput, '15.50')
-
-  // Wait a tick for the state update
-  await waitFor(() => {
-    const priceInputs = screen.getAllByDisplayValue('15.5')
-    expect(priceInputs.length).toBeGreaterThanOrEqual(2)
-  })
+  const itemPrices = dialog.getAllByText(/^Unit Price/).map(numberField)
+  const itemQuantities = dialog.getAllByText(/^Qty/).map(numberField)
+  expect(itemPrices).toHaveLength(2)
+  expect(itemQuantities).toHaveLength(2)
+  for (const price of itemPrices) expect(price).toHaveValue(15.5)
+  for (const quantity of itemQuantities) expect(quantity).toHaveValue(7)
 })
 
 it('add row appends a new empty row', async () => {
@@ -708,32 +727,30 @@ it('remove row removes a row', async () => {
   expect(screen.getAllByTestId('variant-search-select')).toHaveLength(1)
 })
 
-it('confirm calls onAdd with only rows that have a variant set', async () => {
+it('requires a positive quantity and adds the selected variant at its entered price', async () => {
   mockIsStaff = true
   vi.mocked(usePurchaseOrder).mockReturnValue(hookResult(basePo))
   vi.mocked(useParams).mockReturnValue({ id: 'po-1' })
 
   renderPage()
 
-  await waitFor(() => {
-    expect(screen.getByText('PO-001')).toBeInTheDocument()
-  })
+  const dialog = await openAddItemsDialog()
+  await userEvent.click(dialog.getByTestId('variant-search-select'))
 
-  await userEvent.click(screen.getByRole('button', { name: /edit/i }))
-  await userEvent.click(await screen.findByRole('button', { name: /add item/i }))
+  const quantity = numberField(dialog.getByText(/^Qty/))
+  const unitPrice = numberField(dialog.getByText(/^Unit Price/))
+  await userEvent.clear(quantity)
+  await userEvent.type(quantity, '0')
+  await userEvent.click(dialog.getByRole('button', { name: /^add items$/i }))
+  expect(dialog.getByText('Add at least one item with a variant and quantity.')).toBeVisible()
 
-  expect(await screen.findByRole('dialog', { name: /add items/i })).toBeInTheDocument()
+  await userEvent.clear(quantity)
+  await userEvent.type(quantity, '3')
+  await userEvent.type(unitPrice, '13.5')
+  await userEvent.click(dialog.getByRole('button', { name: /^add 1 item$/i }))
 
-  // Select a variant in the first row
-  await userEvent.click(screen.getByTestId('variant-search-select'))
-
-  // Confirm
-  const confirmBtn = screen.getByRole('button', { name: /add 1 item/i })
-  await userEvent.click(confirmBtn)
-
-  await waitFor(() => {
-    expect(screen.queryByRole('dialog', { name: /add items/i })).not.toBeInTheDocument()
-  })
+  const itemRow = await screen.findByRole('row', { name: /red variant/i })
+  expect(within(itemRow).getByRole('cell', { name: '¥ 40,50' })).toBeVisible()
 })
 
 it('confirm button disabled when no rows have variant', async () => {
@@ -1536,6 +1553,61 @@ const commissionDetail = {
   incoming_qty: 0,
   variant_values: {},
 }
+
+it('keeps color groups independent and restores the saved quantity and price on cancel', async () => {
+  mockIsStaff = true
+  const red = {
+    ...commissionDetail,
+    product_name: 'Product A',
+    product_variant_name: 'Red Variant',
+    variant_values: { color: 'Red' },
+    ordered_qty: 5,
+    unit_price_foreign: '10',
+    unit_price_base: 15000,
+    total_price_foreign: '50.00',
+    total_price_base: 75000,
+  }
+  const blue = {
+    ...red,
+    id: 'detail-blue',
+    variant_id: 'var-blue',
+    product_variant_name: 'Blue Variant',
+    variant_values: { color: 'Blue' },
+  }
+  vi.mocked(usePurchaseOrder).mockReturnValue(hookResult({
+    ...basePo,
+    editable_fields: { header: [], order_detail: ['ordered_qty', 'unit_price_foreign'] },
+    order_details: [red, blue],
+  }))
+  vi.mocked(useParams).mockReturnValue({ id: 'po-1' })
+
+  renderPage()
+
+  await userEvent.click(await screen.findByRole('button', { name: /edit/i }))
+  await userEvent.click(screen.getByRole('combobox'))
+  await userEvent.click(screen.getByRole('option', { name: 'Color' }))
+
+  const redGroup = screen.getByText('Product A Red')
+  expect(screen.getByText('Product A Blue')).toBeVisible()
+  await userEvent.click(redGroup)
+  expect(screen.queryByRole('row', { name: /red variant/i })).not.toBeInTheDocument()
+  expect(screen.getByRole('row', { name: /blue variant/i })).toBeVisible()
+  await userEvent.click(redGroup)
+
+  const redRow = within(screen.getByRole('row', { name: /red variant/i }))
+  const quantity = redRow.getByDisplayValue('5')
+  const unitPrice = redRow.getByDisplayValue('10')
+  await userEvent.clear(quantity)
+  await userEvent.type(quantity, '3')
+  await userEvent.clear(unitPrice)
+  await userEvent.type(unitPrice, '8')
+  expect(redRow.getByRole('cell', { name: '¥ 24,00' })).toBeVisible()
+
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  const savedRedRow = within(screen.getByRole('row', { name: /red variant/i }))
+  expect(savedRedRow.queryByRole('spinbutton')).not.toBeInTheDocument()
+  expect(savedRedRow.getByRole('cell', { name: '¥ 50,00' })).toBeVisible()
+})
 
 it('live_commission_calculated_from_order_details_in_view_mode', async () => {
   const po = {
