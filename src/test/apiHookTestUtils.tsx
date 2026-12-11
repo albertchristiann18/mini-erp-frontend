@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { PropsWithChildren } from 'react'
-import { afterAll, afterEach, beforeAll, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest'
 import client from '../api/client'
 import { server } from './mswServer'
 
@@ -26,6 +26,28 @@ export function registerApiServer(onUnhandledRequest: 'error' | 'warn' = 'error'
     server.close()
     vi.unstubAllGlobals()
   })
+}
+
+export function registerBrowserBlobServer(access: string) {
+  const createObjectURL = vi.fn<(blob: Blob) => string>()
+  const revokeObjectURL = vi.fn()
+
+  registerApiServer()
+  beforeAll(() => {
+    // Axios supports Blob responses through the browser adapter.
+    client.defaults.adapter = 'xhr'
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL }))
+    vi.stubGlobal('localStorage', {
+      ...localStorage,
+      getItem: (key: string) => key === 'tokens' ? JSON.stringify({ access }) : null,
+    })
+  })
+  beforeEach(() => {
+    createObjectURL.mockClear()
+    revokeObjectURL.mockClear()
+  })
+
+  return { createObjectURL, revokeObjectURL }
 }
 
 export function createQueryWrapper() {

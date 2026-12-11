@@ -10,6 +10,7 @@ import { StatusAdvanceModal } from './StatusAdvanceModal'
 import { SupplierFormModal } from './SupplierFormModal'
 import { SourcingImportWizard } from './SourcingImportWizard'
 import { AddItemModal, ValidationModal, OrderItemsTable, PoFinancialSidebar, EditableInfoItem, HEADER_FIELD_CONFIG } from './PurchaseOrderDetail'
+import { AttachmentAccess } from './PurchaseOrderDetail/AttachmentAccess'
 import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
 import { Textarea } from '../../components/ui/textarea'
@@ -176,7 +177,7 @@ export default function PurchaseOrderDetailPage() {
                   <div className={cn('flex h-10 w-10 items-center justify-center rounded-lg text-xs font-bold text-white', url || fileSelected ? 'bg-red-600' : 'bg-muted')}>PDF</div>
                   <div className="space-y-0.5"><p className={cn('text-xs font-semibold leading-tight', !url && !fileSelected && 'text-muted-foreground')}>{label}</p><p className="text-xs text-muted-foreground leading-tight">{fileSelected ? 'Ready' : url ? 'Uploaded' : 'Not uploaded'}</p></div>
                   <div className="flex flex-col gap-1 w-full">
-                    {url && !fileSelected && <a href={url} target="_blank" rel="noopener noreferrer"><Button size="sm" variant="outline" className="w-full text-xs h-7">View</Button></a>}
+                    {url && !fileSelected && <AttachmentAccess url={url} label={label} />}
                     {isFileEditable && <label className="cursor-pointer w-full"><input type="file" className="hidden" accept="application/pdf,image/*" onChange={e => { const file = e.target.files?.[0]; if (file) vm.setHeaderField(field, file) }} /><Button size="sm" variant="outline" className="w-full text-xs h-7" asChild><span>{fileSelected ? '✓ Ready' : url ? 'Replace' : 'Upload'}</span></Button></label>}
                   </div>
                 </div>

@@ -1,9 +1,12 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { http, HttpResponse } from 'msw'
 import { MemoryRouter } from 'react-router-dom'
-import { vi, it, expect, beforeEach } from 'vitest'
+import { vi, it, expect, beforeEach, describe } from 'vitest'
 import PurchaseOrderDetailPage from '../PurchaseOrderDetailPage'
+import { apiBaseUrl, registerBrowserBlobServer } from '../../../test/apiHookTestUtils'
+import { server } from '../../../test/mswServer'
 
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual('react-router-dom')
@@ -1289,6 +1292,131 @@ it('group_header_shows_unit_price_and_cogs_per_unit', async () => {
     expect(cogsMatches.length).toBeGreaterThanOrEqual(1)
     const priceMatches = screen.getAllByText(/10,00/)
     expect(priceMatches.length).toBeGreaterThanOrEqual(1)
+  })
+})
+
+describe('private purchase-order files', () => {
+  const { createObjectURL } = registerBrowserBlobServer('attachment-test-token')
+
+  it('downloads each private purchase-order attachment using the signed-in API session', async () => {
+    const path = '/purchase-order/00000000-0000-4000-8000-000000000001/file/'
+    const fields = [
+      ['purchase_order_invoice_file', 'PO Invoice'],
+      ['delivery_order_file', 'Delivery Order'],
+      ['delivery_order_invoice_file', 'DO Invoice'],
+      ['packing_list_file', 'Packing List'],
+    ] as const
+    const po = {
+      ...basePo,
+      ...Object.fromEntries(fields.map(([field]) => [field, `${path}${field}/`])),
+    }
+    vi.mocked(usePurchaseOrder).mockReturnValue(hookResult(po))
+    vi.mocked(useParams).mockReturnValue({ id: 'po-1' })
+
+    const requests: Request[] = []
+    const downloads: { url: string; filename: string }[] = []
+    createObjectURL.mockReturnValue('blob:po-attachment')
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloads.push({ url: this.href, filename: this.download })
+    })
+    server.use(http.get(`${apiBaseUrl}${path}:field/`, ({ request, params }) => {
+      requests.push(request)
+      const headers = new Headers({ 'Content-Type': 'application/pdf' })
+      if (params.field === 'purchase_order_invoice_file') {
+        headers.set('Content-Disposition', "attachment; filename*=utf-8''r%C3%A9sum%C3%A9.pdf")
+        headers.set('Access-Control-Expose-Headers', 'Content-Disposition')
+      }
+      return new HttpResponse(new Uint8Array([1, 2, 3]), { headers })
+    }))
+
+    try {
+      renderPage()
+      expect(requests).toHaveLength(0)
+      for (const [field, label] of fields) {
+        await userEvent.click(screen.getByRole('button', { name: `Download ${label}` }))
+        const filename = field === 'purchase_order_invoice_file' ? 'résumé.pdf' : `${label}.pdf`
+        await waitFor(() => expect(downloads.at(-1)).toEqual({ url: 'blob:po-attachment', filename }))
+        expect(requests.at(-1)?.url).toBe(`${apiBaseUrl}${path}${field}/`)
+        expect(requests.at(-1)?.headers.get('authorization')).toBe('Bearer attachment-test-token')
+        expect(createObjectURL.mock.calls.at(-1)?.[0]).toMatchObject({ type: 'application/pdf', size: 3 })
+      }
+      expect(requests).toHaveLength(fields.length)
+    } finally {
+      click.mockRestore()
+    }
+  })
+
+  it('keeps signed attachment links direct and reports an unavailable private file', async () => {
+    const path = '/purchase-order/00000000-0000-4000-8000-000000000001/file/'
+    const signedUrl = `https://assets.example${path}delivery_order_file/?signature=signed`
+    vi.mocked(usePurchaseOrder).mockReturnValue(hookResult({
+      ...basePo,
+      purchase_order_invoice_file: `${path}purchase_order_invoice_file/`,
+      delivery_order_file: signedUrl,
+    }))
+    vi.mocked(useParams).mockReturnValue({ id: 'po-1' })
+
+    server.use(http.get(`${apiBaseUrl}${path}purchase_order_invoice_file/`, () => new HttpResponse(null, { status: 404 })))
+
+    renderPage()
+    const link = screen.getByRole('link', { name: 'View' })
+    expect(link).toHaveAttribute('href', signedUrl)
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(screen.getAllByText('Not uploaded')).toHaveLength(2)
+    const download = screen.getByRole('button', { name: 'Download PO Invoice' })
+    await userEvent.click(download)
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to download PO Invoice'))
+    expect(createObjectURL).not.toHaveBeenCalled()
+    expect(download).toBeEnabled()
+  })
+
+  it('shows a variant image returned as a relative protected URL', async () => {
+    const path = '/product/00000000-0000-4000-8000-000000000001/photo-proxy/'
+    const url = `${path}?source=variant&id=00000000-0000-4000-8000-000000000002`
+    vi.mocked(usePurchaseOrder).mockReturnValue(hookResult({
+      ...basePo,
+      order_details: [{ ...commissionDetail, product_photo_url: url }],
+    }))
+    vi.mocked(useParams).mockReturnValue({ id: 'po-1' })
+
+    createObjectURL.mockReturnValue('blob:variant-photo')
+    const requests: Request[] = []
+    server.use(http.get(`${apiBaseUrl}${path}`, ({ request }) => {
+      requests.push(request)
+      return new HttpResponse(new Uint8Array([1, 2, 3]), { headers: { 'Content-Type': 'image/png' } })
+    }))
+
+    const { unmount } = renderPage()
+    try {
+      await waitFor(() => {
+        expect(screen.getByAltText('Commission Product')).toHaveAttribute('src', 'blob:variant-photo')
+        expect(screen.getByAltText('')).toHaveAttribute('src', 'blob:variant-photo')
+      })
+      expect(requests[0]?.url).toBe(`${apiBaseUrl}${url}`)
+      for (const request of requests) expect(request.headers.get('authorization')).toBe('Bearer attachment-test-token')
+    } finally {
+      unmount()
+    }
+  })
+
+  it('keeps upload available and retries a group photo without collapsing the order items', async () => {
+    const path = '/product/00000000-0000-4000-8000-000000000001/photo-proxy/'
+    vi.mocked(usePurchaseOrder).mockReturnValue(hookResult({
+      ...basePo,
+      order_details: [{ ...commissionDetail, product_photo_url: `${path}?source=product` }],
+    }))
+    vi.mocked(useParams).mockReturnValue({ id: 'po-1' })
+    server.use(http.get(`${apiBaseUrl}${path}`, () => new HttpResponse(null, { status: 404 })))
+
+    renderPage()
+    const [groupRetry, variantRetry] = await screen.findAllByRole('button', { name: 'Retry' })
+    expect(variantRetry.closest('label')).toBeNull()
+    const upload = screen.getByLabelText<HTMLInputElement>('Upload photo for Commission Variant')
+    expect(upload).toHaveAttribute('type', 'file')
+    expect(upload.labels).toHaveLength(1)
+
+    await userEvent.click(groupRetry)
+    expect(screen.getByText('Commission Variant')).toBeVisible()
   })
 })
 

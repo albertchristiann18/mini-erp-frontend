@@ -1,7 +1,10 @@
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
 import { vi, it, expect, describe, beforeEach } from 'vitest'
 import { DaftarVariasiTable } from '../DaftarVariasi'
+import { apiBaseUrl, registerBrowserBlobServer } from '../../../test/apiHookTestUtils'
+import { server } from '../../../test/mswServer'
 
 function makeRow(overrides = {}) {
   return {
@@ -197,5 +200,29 @@ describe('DaftarVariasiTable', () => {
   it('does not render Foto column header when isEditing is false', () => {
     renderTable({ isEditing: false })
     expect(screen.queryByText('Foto')).not.toBeInTheDocument()
+  })
+
+  describe('private dimension images', () => {
+    const { createObjectURL } = registerBrowserBlobServer('dimension-test-token')
+    createObjectURL.mockReturnValue('blob:dimension-photo')
+
+    it('shows a dimension photo returned as a relative protected URL', async () => {
+      const path = '/product/00000000-0000-4000-8000-000000000001/photo-proxy/'
+      const url = `${path}?source=dimension&id=00000000-0000-4000-8000-000000000002`
+      let request: Request | undefined
+      server.use(http.get(`${apiBaseUrl}${path}`, ({ request: photoRequest }) => {
+        request = photoRequest
+        return new HttpResponse(new Uint8Array([1, 2, 3]), { headers: { 'Content-Type': 'image/png' } })
+      }))
+
+      const { unmount } = renderTable({ dimensionImages: [{ dim_key: 'Warna', dim_value: 'Merah', photo_url: url }] })
+      try {
+        await waitFor(() => expect(screen.getByAltText('')).toHaveAttribute('src', 'blob:dimension-photo'))
+        expect(request?.url).toBe(`${apiBaseUrl}${url}`)
+        expect(request?.headers.get('authorization')).toBe('Bearer dimension-test-token')
+      } finally {
+        unmount()
+      }
+    })
   })
 })

@@ -11,11 +11,17 @@
  *     http.get<PaginatedResponse<Category>>('/category/', { params })
  */
 import client from '../api/client'
-import type { AxiosRequestConfig } from 'axios'
+import type { AxiosRequestConfig, AxiosResponse } from 'axios'
+
+function getResponse<T>(url: string, config?: AxiosRequestConfig): Promise<AxiosResponse<T>> {
+  return client.get<T>(url, config)
+}
 
 export const http = {
+  getResponse,
+
   get<T>(url: string, config?: AxiosRequestConfig): Promise<T> {
-    return client.get<T>(url, config).then((r) => r.data)
+    return getResponse<T>(url, config).then((r) => r.data)
   },
 
   post<T>(url: string, data?: unknown, config?: AxiosRequestConfig): Promise<T> {

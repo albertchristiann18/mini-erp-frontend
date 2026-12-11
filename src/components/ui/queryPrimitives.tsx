@@ -1,4 +1,4 @@
-import { Loader2, AlertCircle, InboxIcon } from 'lucide-react'
+import { Loader2, AlertCircle, InboxIcon, RotateCw } from 'lucide-react'
 import { Button } from './button'
 import { cn } from '../../lib/utils'
 import type { ApiError } from '../../lib/errors'
@@ -32,22 +32,35 @@ interface ErrorStateProps {
   error: ApiError
   onRetry?: () => void
   className?: string
+  compact?: boolean
 }
 
-export function ErrorState({ error, onRetry, className }: ErrorStateProps) {
+export function ErrorState({ error, onRetry, className, compact = false }: ErrorStateProps) {
   return (
     <div
       role="alert"
       className={cn(
         'flex flex-col items-center gap-3 py-12 text-center text-destructive',
+        compact && 'justify-center gap-0 p-0',
         className,
       )}
     >
-      <AlertCircle className="h-8 w-8" />
-      <p className="text-sm font-medium">{error.message}</p>
+      <AlertCircle className={compact ? (onRetry ? 'hidden' : 'size-4') : 'h-8 w-8'} />
+      <p className={compact ? 'sr-only' : 'text-sm font-medium'}>{error.message}</p>
       {onRetry && (
-        <Button variant="outline" size="sm" onClick={onRetry}>
-          Retry
+        <Button
+          type={compact ? 'button' : undefined}
+          variant={compact ? 'ghost' : 'outline'}
+          size={compact ? 'icon' : 'sm'}
+          className={compact ? 'size-6' : undefined}
+          aria-label={compact ? 'Retry' : undefined}
+          title={compact ? error.message : undefined}
+          onClick={event => {
+            if (compact) event.stopPropagation()
+            onRetry()
+          }}
+        >
+          {compact ? <RotateCw aria-hidden className="size-4" /> : 'Retry'}
         </Button>
       )}
     </div>
