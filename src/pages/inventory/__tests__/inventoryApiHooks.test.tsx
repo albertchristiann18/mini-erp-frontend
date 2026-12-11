@@ -6,6 +6,7 @@ import { useProducts } from '../../../hooks/api/inventory/products'
 import { useAvgSales, useStockClosingReport } from '../../../hooks/api/inventory/stock'
 import { apiBaseUrl, createQueryWrapper, registerApiServer } from '../../../test/apiHookTestUtils'
 import { server } from '../../../test/mswServer'
+import type { StockClosingRow } from '../../../types/inventory'
 
 registerApiServer()
 
@@ -113,19 +114,20 @@ describe('inventory API hooks', () => {
   it.each([
     { warehouse: 'warehouse-1', expectedWarehouse: 'warehouse-1' },
     { warehouse: '', expectedWarehouse: null },
-  ])('loads every day in leap-year February for warehouse filter "$warehouse"', async ({ warehouse, expectedWarehouse }) => {
-    const movement = { id: 'movement-1', qty: 3 }
+  ])('loads February stock balances for warehouse filter "$warehouse"', async ({ warehouse, expectedWarehouse }) => {
+    const rows: StockClosingRow[] = [{
+      variant_id: 'variant-1', sku_variant_code: 'SKU-1', variant_name: 'Blue / M',
+      beginning_qty: 40, in_qty: 10, out_qty: 3, adj_qty: -2, after_qty: 45,
+    }]
     let searchParams: URLSearchParams | undefined
-    server.use(http.get(`${apiBaseUrl}/stock-movements/`, ({ request }) => {
+    server.use(http.get(`${apiBaseUrl}/stock-movements/closing/`, ({ request }) => {
       searchParams = new URL(request.url).searchParams
-      return HttpResponse.json({ count: 1, next: null, previous: null, results: [movement] })
+      return HttpResponse.json(rows)
     }))
 
     const { result } = renderHook(() => useStockClosingReport('2024-02', warehouse), { wrapper: createQueryWrapper() })
-    await waitFor(() => expect(result.current.data?.results).toEqual([movement]))
-    expect(searchParams?.get('cdate_after')).toBe('2024-02-01')
-    expect(searchParams?.get('cdate_before')).toBe('2024-02-29')
-    expect(searchParams?.get('page_size')).toBe('1000')
+    await waitFor(() => expect(result.current.data).toEqual(rows))
+    expect(searchParams?.get('month')).toBe('2024-02')
     expect(searchParams?.get('warehouse')).toBe(expectedWarehouse)
   })
 

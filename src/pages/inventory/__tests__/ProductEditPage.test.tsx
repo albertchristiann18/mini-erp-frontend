@@ -196,7 +196,7 @@ it('removing a chip with stock shows error toast and keeps the row', async () =>
   expect(screen.getByText('Daftar Variasi (1)')).toBeInTheDocument()
 })
 
-it('submit calls createMutation then useSaveAnyVariants on create flow', async () => {
+it('creates a product and saves the variant generated from its category and options', async () => {
   const createMutateAsync = vi.fn().mockResolvedValue({ id: 'new-id' })
   const saveAnyMutateAsync = vi.fn().mockResolvedValue({})
   vi.mocked(useParams).mockReturnValue({})
@@ -225,15 +225,71 @@ it('submit calls createMutation then useSaveAnyVariants on create flow', async (
     await userEvent.type(input, '1')
   }
 
-  const form = document.querySelector('form')!
-  fireEvent.submit(form)
+  await userEvent.click(screen.getByRole('button', { name: /tambah variasi/i }))
+  await userEvent.type(screen.getByPlaceholderText(/e\.g\. warna/i), 'Color')
+  await userEvent.click(screen.getByRole('button', { name: /tambah opsi/i }))
+  await userEvent.type(screen.getByPlaceholderText('Tambah opsi...'), 'Red{Enter}')
+  expect(screen.getByDisplayValue('C1-RED')).toBeInTheDocument()
 
-  await waitFor(() => {
-    expect(createMutateAsync).toHaveBeenCalled()
+  await userEvent.click(screen.getByRole('button', { name: 'Create Product' }))
+
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Product created'))
+  expect(createMutateAsync).toHaveBeenCalledWith(expect.objectContaining({
+    name: 'New Product', category: 'cat1', dim1_key: 'Color', dim1_options: ['Red'],
+  }))
+  expect(saveAnyMutateAsync).toHaveBeenCalledWith({
+    productId: 'new-id',
+    data: {
+      variant_options: { Color: ['Red'] },
+      variants: [{ variant_values: { Color: 'Red' }, sku_variant_code: 'C1-RED', base_price: 0 }],
+    },
   })
-  await waitFor(() => {
-    expect(saveAnyMutateAsync).toHaveBeenCalled()
-  })
+})
+
+it('shows required fields and blocks creation when the description is too short', async () => {
+  const createProduct = vi.fn()
+  vi.mocked(useParams).mockReturnValue({})
+  vi.mocked(useProduct).mockReturnValue(hookResult(undefined))
+  vi.mocked(useCategories).mockReturnValue(hookResult(mockCategories))
+  vi.mocked(useCreateProduct).mockReturnValue(mutationMock({ mutateAsync: createProduct }))
+  vi.mocked(useUpdateProduct).mockReturnValue(mutationMock())
+  vi.mocked(useSaveVariants).mockReturnValue(mutationMock())
+  renderPage()
+
+  await userEvent.click(screen.getByRole('combobox'))
+  await userEvent.click(await screen.findByRole('option', { name: /category 1/i }))
+  await userEvent.type(screen.getByPlaceholderText(/min 25 characters/i), 'Too short')
+  await userEvent.click(screen.getByRole('button', { name: 'Create Product' }))
+
+  expect(await screen.findByText('Description must be at least 25 characters')).toBeInTheDocument()
+  expect(screen.getByText('Name is required')).toBeInTheDocument()
+  expect(createProduct).not.toHaveBeenCalled()
+})
+
+it('keeps edited values and lets the user retry after an update fails', async () => {
+  const updateProduct = vi.fn().mockRejectedValue(new Error('Unavailable'))
+  const saveVariants = vi.fn()
+  vi.mocked(useParams).mockReturnValue({ id: '123' })
+  vi.mocked(useProduct).mockReturnValue(hookResult(baseProduct))
+  vi.mocked(useCategories).mockReturnValue(hookResult(mockCategories))
+  vi.mocked(useCreateProduct).mockReturnValue(mutationMock())
+  vi.mocked(useUpdateProduct).mockReturnValue(mutationMock({ mutateAsync: updateProduct }))
+  vi.mocked(useSaveVariants).mockReturnValue(mutationMock({ mutateAsync: saveVariants }))
+  renderPage()
+
+  const name = screen.getByPlaceholderText(/enter product name/i)
+  await userEvent.clear(name)
+  await userEvent.type(name, 'Edited product')
+  await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
+
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to save product'))
+  expect(updateProduct).toHaveBeenCalledWith(expect.objectContaining({
+    id: '123',
+    data: expect.objectContaining({ name: 'Edited product' }),
+  }))
+  expect(saveVariants).not.toHaveBeenCalled()
+  expect(name).toHaveValue('Edited product')
+  expect(screen.getByRole('button', { name: 'Save Changes' })).toBeEnabled()
 })
 
 it('does NOT render old Supplier Link form row in the basic info card', () => {
