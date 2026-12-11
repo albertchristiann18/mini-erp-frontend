@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
@@ -40,7 +40,7 @@ vi.mock('../../../contexts/AuthContext', () => ({
 }))
 
 vi.mock('../VariantSearchSelect', () => ({
-  VariantSearchSelect: ({ onSelect }: {
+  VariantSearchSelect: ({ onSelect, excludeVariantIds }: {
     value: string
     selectedLabel?: string
     onSelect: (id: string, label: string, productId: string, productName: string, productSupplierLink: string | null, productPhotoUrl: string | null, lastUnitPriceForeign: string | null, lastCurrency: string | null) => void
@@ -48,9 +48,13 @@ vi.mock('../VariantSearchSelect', () => ({
     supplierId?: string
     excludeVariantIds?: Set<string>
   }) => (
-    <div data-testid="variant-search-select" onClick={() =>
-      onSelect('v1', 'Red Variant (RED-001)', 'prod-1', 'Product A', null, null, null, null)}
-    />
+    <div data-testid="variant-search-select" onClick={() => {
+      if (excludeVariantIds?.has('v1')) {
+        onSelect('v2', 'Blue Variant (BLUE-002)', 'prod-2', 'Product B', null, null, null, null)
+      } else {
+        onSelect('v1', 'Red Variant (RED-001)', 'prod-1', 'Product A', null, null, null, null)
+      }
+    }} />
   ),
 }))
 
@@ -1584,6 +1588,31 @@ it('creating_mode_renders_order_items_table_and_added_items_appear', async () =>
   await waitFor(() => {
     expect(screen.getByText('Product A')).toBeInTheDocument()
   })
+})
+
+it('keeps the add-items dialog open when a selected variant has no quantity', async () => {
+  vi.mocked(useParams).mockReturnValue({ id: 'new' })
+  vi.mocked(usePurchaseOrder).mockReturnValue(hookResult(undefined))
+  renderPage()
+
+  await userEvent.click(screen.getByRole('button', { name: /add item/i }))
+  const dialog = within(await screen.findByRole('dialog', { name: 'Add Items' }))
+  await userEvent.click(dialog.getByTestId('variant-search-select'))
+  await userEvent.click(dialog.getByRole('button', { name: 'Add row' }))
+  await userEvent.click(dialog.getAllByTestId('variant-search-select')[1])
+  await userEvent.click(dialog.getByRole('button', { name: 'Add row' }))
+  const secondQuantity = dialog.getAllByDisplayValue('1')[1]
+  await userEvent.clear(secondQuantity)
+
+  await userEvent.click(dialog.getByRole('button', { name: 'Add 1 item' }))
+
+  expect(dialog.getByRole('alert')).toHaveTextContent('Row 2 needs a positive whole-number quantity.')
+  await userEvent.type(secondQuantity, '3')
+  await userEvent.click(dialog.getByRole('button', { name: 'Add 2 items' }))
+
+  expect(await screen.findByText('Product A')).toBeInTheDocument()
+  expect(await screen.findByText('Product B')).toBeInTheDocument()
+  expect(screen.queryByRole('dialog', { name: 'Add Items' })).not.toBeInTheDocument()
 })
 
 it('shows error state when PO fetch fails', async () => {

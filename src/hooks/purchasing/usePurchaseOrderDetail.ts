@@ -195,12 +195,12 @@ export function usePurchaseOrderDetail({
   const handleCreate = async () => {
     const errors: string[] = []
     if (!headerValues.warehouse_id) errors.push('Warehouse is required')
-    const validItems = newItems.filter(isCompleteNewItem)
-    if (newItems.length === 0) {
-      errors.push('At least one order item is required')
-    } else if (validItems.length === 0) {
-      errors.push(`Every order item needs ${describeMissingNewItemFields(newItems)}`)
-    }
+    if (newItems.length === 0) errors.push('At least one order item is required')
+    newItems.forEach((item, index) => {
+      if (isCompleteNewItem(item)) return
+      const label = item.product_variant_label || `Order item ${index + 1}`
+      errors.push(`${label} needs ${describeMissingNewItemFields([item])}`)
+    })
     if (errors.length > 0) { setValidationErrors(errors); return }
     const payload: Record<string, unknown> = { warehouse_id: headerValues.warehouse_id }
     const OPTIONAL = ['currency', 'exchange_rate', 'supplier_id', 'supplier_name', 'forwarder_name',
@@ -211,7 +211,7 @@ export function usePurchaseOrderDetail({
       const val = headerValues[field]
       if (val != null && val !== '') payload[field] = NUMERIC.includes(field) ? Number(val) : val
     }
-    payload.order_details = validItems.map(n => ({
+    payload.order_details = newItems.map(n => ({
       product_variant_id: n.product_variant_id, ordered_qty: Number(n.ordered_qty),
       unit_price_foreign: Number(n.unit_price_foreign),
       ...(hasDiscount && n.discounted_unit_price_foreign ? { discounted_unit_price_foreign: Number(n.discounted_unit_price_foreign) } : {}),

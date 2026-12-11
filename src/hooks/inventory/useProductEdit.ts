@@ -5,7 +5,7 @@
  * suppliers/business-entities edit logic, photo state, derived values.
  * Components receive a view-model slice + callbacks; they never touch api/ directly.
  */
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -24,12 +24,8 @@ import {
   useDetachBusinessEntity,
   useBusinessEntities,
   useSaveAnyVariants,
-  useUploadAnyVariantPhoto,
-  useUploadDimensionImage,
-  useDeleteDimensionImage,
 } from '../api/inventory'
 import { toast } from '../../lib/toast'
-import type { ProductPhoto, DimensionImage } from '../../types/inventory'
 import type { SaveVariantsPayload, SaveVariantItem } from '../../api/inventory'
 import type { ApiError } from '../../lib/errors'
 import type { VariantRow } from './types'
@@ -45,9 +41,8 @@ import {
   buildCreatePayload,
   makeNewRowsForDim1,
   makeNewRowsForDim2,
-  makeDimImageUploadHandler,
-  makeDimImageDeleteHandler,
 } from './productEditPayload'
+import { useProductEditMedia } from './useProductEditMedia'
 import type { ProductFormValues, UseProductEditResult } from './productEditHelpers'
 
 export type { ProductFormValues, UseProductEditResult }
@@ -66,17 +61,18 @@ export function useProductEdit(): UseProductEditResult {
   const updateMutation = useUpdateProduct()
   const saveMutation = useSaveVariants(id ?? '')
   const saveAnyVariantsMutation = useSaveAnyVariants()
-  const uploadAnyVariantPhotoMutation = useUploadAnyVariantPhoto()
-  const uploadDimensionImageMutation = useUploadDimensionImage(id ?? '')
-  const deleteDimensionImageMutation = useDeleteDimensionImage(id ?? '')
+  const {
+    photos, setPhotos, pendingFiles, setPendingFiles, dimensionImages, setDimensionImages,
+    setPendingDimImageDeletions, handleDimensionImageUpload, handleDimensionImageDelete, savePendingMedia,
+  } = useProductEditMedia(id)
 
   const form = useForm<ProductFormValues>({ resolver: zodResolver(productSchema) })
   const { reset, watch } = form
 
-  const [photos, setPhotos] = useState<ProductPhoto[]>([])
-  const [pendingFiles, setPendingFiles] = useState<File[]>([])
   const [rows, setRows] = useState<VariantRow[]>([])
   const [isSaving, setIsSaving] = useState(false)
+  const [createdProductId, setCreatedProductId] = useState<string>()
+  const submission = useRef<{ saving: boolean; createdId?: string }>({ saving: false })
   const [brand, setBrand] = useState('')
   const [dim1Key, setDim1Key] = useState('')
   const [dim1Options, setDim1Options] = useState<string[]>([])
@@ -84,10 +80,6 @@ export function useProductEdit(): UseProductEditResult {
   const [dim2Options, setDim2Options] = useState<string[]>([])
   const [showDim1, setShowDim1] = useState(false)
   const [showDim2, setShowDim2] = useState(false)
-  const [dimensionImages, setDimensionImages] = useState<DimensionImage[]>([])
-  const [pendingDimImageDeletions, setPendingDimImageDeletions] = useState<
-    Array<{ dimKey: string; dimValue: string }>
-  >([])
   const [removeDimConfirm, setRemoveDimConfirm] = useState<1 | 2 | null>(null)
   const [newSupplierSelectedId, setNewSupplierSelectedId] = useState('')
   const [newSupplierLink, setNewSupplierLink] = useState('')
@@ -236,30 +228,40 @@ export function useProductEdit(): UseProductEditResult {
   const handleBulkFillPrice = (price: number) =>
     setRows(prev => prev.map(r => !r.removed ? { ...r, base_price: price } : r))
 
-  const handleDimensionImageUpload = makeDimImageUploadHandler(id, uploadDimensionImageMutation, setDimensionImages)
-  const handleDimensionImageDelete = makeDimImageDeleteHandler(id, deleteDimensionImageMutation, setDimensionImages)
+  const runProductWrite = async (write: () => Promise<void>) => {
+    if (submission.current.saving) return
+    submission.current.saving = true
+    setIsSaving(true)
+    try { await write() }
+    finally { submission.current.saving = false; setIsSaving(false) }
+  }
 
-  const onSubmit = async (values: ProductFormValues) => {
+  const onSubmit = (values: ProductFormValues) => runProductWrite(async () => {
     if (showDim1 && showDim2 && dim1Key && dim2Key && dim1Key === dim2Key) {
       toast.error('Variasi 1 dan Variasi 2 tidak boleh memiliki nama yang sama'); return
     }
     const dimStructureChanged = isEditing && product
       ? hasDimStructureChanged(product, dim1Key, dim2Key, dim1Options, dim2Options)
       : false
-    setIsSaving(true)
-    let productId = id ?? ''
+    let productId = id ?? submission.current.createdId
     try {
-      if (isEditing) {
+      if (productId) {
         await updateMutation.mutateAsync({ id: productId, data: buildUpdatePayload(values, brand, product?.specifications as Record<string, string> | undefined, dim1Key, dim2Key, dim1Options, dim2Options) })
       } else {
         const created = await createMutation.mutateAsync(buildCreatePayload(values, brand, dim1Key, dim2Key, dim1Options, dim2Options))
-        productId = (created as { id: string }).id
+        productId = created.id
+        submission.current.createdId = productId
+        setCreatedProductId(productId)
       }
-    } catch { toast.error(isEditing ? 'Failed to save product' : 'Failed to create product'); setIsSaving(false); return }
+    } catch {
+      toast.error(productId ? 'Failed to save product. Try saving again.' : 'Failed to create product. Try saving again.')
+      return
+    }
     try {
-      if (pendingDimImageDeletions.length > 0 && id) {
-        await Promise.allSettled(pendingDimImageDeletions.map(({ dimKey, dimValue }) => deleteDimensionImageMutation.mutateAsync({ dimKey, dimValue })))
-        setPendingDimImageDeletions([])
+      const mediaError = await savePendingMedia(productId, rows, setRows)
+      if (mediaError) {
+        toast.error(mediaError)
+        return
       }
       const variantOptionsForSave: Record<string, string[]> = {}
       if (dim1Key) variantOptionsForSave[dim1Key] = dim1Options
@@ -268,19 +270,16 @@ export function useProductEdit(): UseProductEditResult {
       const variantsPayload: SaveVariantsPayload = { variant_options: variantOptionsForSave, variants: activeRows.map(r => ({ ...(r.id ? { id: r.id } : {}), variant_values: r.variantValues, sku_variant_code: r.sku_variant_code, base_price: r.base_price })) as SaveVariantItem[] }
       if (!isEditing) await saveAnyVariantsMutation.mutateAsync({ productId, data: variantsPayload })
       else await saveMutation.mutateAsync(variantsPayload)
-      const activeRowsWithPhotos = rows.filter(r => !r.removed && r.id && r.pendingPhoto)
-      await Promise.allSettled(activeRowsWithPhotos.map(r => uploadAnyVariantPhotoMutation.mutateAsync({ productId, variantId: r.id!, image: r.pendingPhoto! }).catch(() => {})))
       if (dimStructureChanged) toast.warning('Struktur variasi berubah — listing Shopee mungkin perlu disinkronkan ulang')
       toast.success(isEditing ? 'Product saved' : 'Product created')
       navigate(`/inventory/products/${productId}`)
     } catch { toast.error('Info produk tersimpan. Gagal menyimpan varian — coba lagi.') }
-    finally { setIsSaving(false) }
-  }
+  })
 
   return {
-    isEditing, id, form, isSaving, product, productLoading, productError, isProductError, refetchProduct,
+    isEditing, id: id ?? createdProductId, form, isSaving, product, productLoading, productError, isProductError, refetchProduct,
     categories, selectedCategoryCode,
-    photos, pendingFiles, setPhotos, setPendingFiles, brand, setBrand,
+    photos, pendingFiles, setPhotos, setPendingFiles, runProductWrite, brand, setBrand,
     dim1Key, dim1Options, dim2Key, dim2Options, showDim1, showDim2,
     dimensionImages, removeDimConfirm, setRemoveDimConfirm, setDim1Key, setDim2Key, rows,
     productSuppliersData, suppliersLoading, suppliersData,

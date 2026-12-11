@@ -1,23 +1,14 @@
+/// <reference types="vitest/jsdom" />
+
 import { render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { getMe } from '../../../api/auth'
 import { ProtectedRoute } from '../../../components/ProtectedRoute'
 import { AuthProvider } from '../../../contexts/AuthProvider'
 
 vi.mock('../../../api/auth', () => ({ getMe: vi.fn() }))
-
-let savedTokens: string | null = null
-Object.defineProperty(globalThis, 'localStorage', {
-  value: {
-    getItem: () => savedTokens,
-    setItem: (_key: string, value: string) => { savedTokens = value },
-    removeItem: () => { savedTokens = null },
-  },
-  writable: true,
-  configurable: true,
-})
 
 const storedTokens = JSON.stringify({ access: 'test-access', refresh: 'test-refresh' })
 
@@ -39,9 +30,11 @@ function renderProtectedPage() {
 }
 
 beforeEach(() => {
-  localStorage.removeItem('tokens')
+  vi.stubGlobal('localStorage', jsdom.window.localStorage)
+  localStorage.clear()
   vi.mocked(getMe).mockReset()
 })
+afterEach(() => vi.unstubAllGlobals())
 
 it('opens the protected page after verifying the stored session', async () => {
   localStorage.setItem('tokens', storedTokens)

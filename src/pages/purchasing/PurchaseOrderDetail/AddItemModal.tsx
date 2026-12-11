@@ -188,10 +188,18 @@ export function AddItemModal({
     setBulkQty(val)
     setRows(prev => prev.map(r => ({ ...r, ordered_qty: val })))
   }
+  const selectedRows = rows.filter(row => row.product_variant_id)
+  const invalidQuantityRows = rows.flatMap((row, index) => {
+    const quantity = Number(row.ordered_qty)
+    return row.product_variant_id && (!Number.isInteger(quantity) || quantity < 1) ? [index + 1] : []
+  })
   const handleConfirm = () => {
-    const valid = rows.filter(r => r.product_variant_id && Number(r.ordered_qty) > 0)
-    if (valid.length === 0) { setError('Add at least one item with a variant and quantity.'); return }
-    onAdd(valid.map(r => ({
+    if (invalidQuantityRows.length > 0) {
+      setError(invalidQuantityRows.map(row => `Row ${row} needs a positive whole-number quantity.`).join(' '))
+      return
+    }
+    if (selectedRows.length === 0) { setError('Add at least one item with a variant and quantity.'); return }
+    onAdd(selectedRows.map(r => ({
       product_variant_id: r.product_variant_id, product_variant_label: r.product_variant_label,
       product_id: r.product_id, product_name: r.product_name,
       product_supplier_link: r.product_supplier_link, product_photo_url: r.product_photo_url,
@@ -201,7 +209,7 @@ export function AddItemModal({
     onClose()
   }
 
-  const validCount = rows.filter(r => r.product_variant_id && Number(r.ordered_qty) > 0).length
+  const validCount = selectedRows.length - invalidQuantityRows.length
 
   return (
     <Dialog open={open} onOpenChange={o => !o && onClose()}>
@@ -238,11 +246,11 @@ export function AddItemModal({
               <Plus className="h-3 w-3" /> Add row
             </button>
           </div>
-          {error && <p className="text-xs text-red-600">{error}</p>}
+          {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
         </div>
         <DialogFooter className="gap-2">
           <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
-          <Button type="button" size="sm" onClick={handleConfirm} disabled={rows.every(r => !r.product_variant_id)}>
+          <Button type="button" size="sm" onClick={handleConfirm} disabled={selectedRows.length === 0}>
             Add {validCount || ''} item{validCount !== 1 ? 's' : ''}
           </Button>
         </DialogFooter>

@@ -147,6 +147,43 @@ describe('enterEditMode / cancelEditMode', () => {
   })
 })
 
+describe('handleCreate', () => {
+  it('identifies the incomplete item and creates the order only after it is corrected', async () => {
+    const { result, createMutateAsync } = renderDetailHook(undefined, true)
+    const firstItem = {
+      product_variant_id: 'v1', product_variant_label: 'Small (SKU-1)',
+      product_id: 'p1', product_name: 'Shirt', product_supplier_link: null, product_photo_url: null,
+      ordered_qty: '2', unit_price_foreign: '5', discounted_unit_price_foreign: '',
+    }
+    act(() => {
+      result.current.setHeaderField('warehouse_id', 'w1')
+      result.current.handleAddItemFromModal([
+        firstItem,
+        { ...firstItem, product_variant_id: 'v2', product_variant_label: 'Large (SKU-2)', unit_price_foreign: '' },
+      ])
+    })
+
+    await act(async () => { await result.current.handleCreate() })
+
+    expect(createMutateAsync).not.toHaveBeenCalled()
+    expect(result.current.validationErrors).toEqual(['Large (SKU-2) needs a unit price'])
+
+    act(() => {
+      result.current.setValidationErrors([])
+      result.current.updateNewItem(result.current.newItems[1]._tempId, 'unit_price_foreign', '6')
+    })
+    await act(async () => { await result.current.handleCreate() })
+
+    expect(createMutateAsync).toHaveBeenCalledExactlyOnceWith({
+      warehouse_id: 'w1',
+      order_details: [
+        { product_variant_id: 'v1', ordered_qty: 2, unit_price_foreign: 5 },
+        { product_variant_id: 'v2', ordered_qty: 2, unit_price_foreign: 6 },
+      ],
+    })
+  })
+})
+
 describe('handleSave', () => {
   it('calls updateMutateAsync with has_discount and toasts success', async () => {
     const po = makeBasePo({ editable_fields: { header: [], order_detail: [] } })

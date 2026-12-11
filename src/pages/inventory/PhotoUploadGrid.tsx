@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { X, ImagePlus } from 'lucide-react'
 import type { ProductPhoto } from '../../types/inventory'
 import { useUploadProductPhoto, useDeleteProductPhoto, useReorderProductPhotos } from '../../hooks/api/inventory'
@@ -10,91 +10,134 @@ interface Props {
   pendingFiles: File[]
   onPhotosChange: (photos: ProductPhoto[]) => void
   onPendingFilesChange: (files: File[]) => void
+  runProductWrite: (write: () => Promise<void>) => Promise<void>
+  queueUploads?: boolean
+  disabled?: boolean
 }
 
-export function PhotoUploadGrid({ productId, photos, pendingFiles, onPhotosChange, onPendingFilesChange }: Props) {
+export function PhotoUploadGrid({
+  productId, photos, pendingFiles, onPhotosChange, onPendingFilesChange, runProductWrite,
+  queueUploads = !productId, disabled,
+}: Props) {
   const [dragIndex, setDragIndex] = useState<number | null>(null)
   const [uploading, setUploading] = useState(false)
-  const inputRef = useRef<HTMLInputElement>(null)
+  const previewImages = useRef<Array<HTMLImageElement | null>>([])
+  const previewUrls = useRef(new Map<File, string>())
 
   const uploadMutation = useUploadProductPhoto(productId ?? '')
   const deleteMutation = useDeleteProductPhoto(productId ?? '')
   const reorderMutation = useReorderProductPhotos(productId ?? '')
 
-  const allItems = productId ? photos : pendingFiles.map((f, i) => ({
+  useEffect(() => {
+    const urls = previewUrls.current
+    for (const [file, url] of urls) {
+      if (!pendingFiles.includes(file)) {
+        URL.revokeObjectURL(url)
+        urls.delete(file)
+      }
+    }
+    pendingFiles.forEach((file, index) => {
+      const url = urls.get(file) ?? URL.createObjectURL(file)
+      urls.set(file, url)
+      const image = previewImages.current[index]
+      if (image) image.src = url
+    })
+  }, [pendingFiles])
+
+  useEffect(() => {
+    const urls = previewUrls.current
+    return () => {
+      urls.forEach(url => URL.revokeObjectURL(url))
+      urls.clear()
+    }
+  }, [])
+
+  const allItems = [...photos, ...pendingFiles.map((_, i) => ({
     id: `pending-${i}`,
-    image_url: URL.createObjectURL(f),
-    order: i,
-    is_primary: i === 0,
-  }))
+    image_url: null,
+    order: photos.length + i,
+    is_primary: photos.length === 0 && i === 0,
+  }))]
 
   const totalCount = allItems.length
   const canAdd = totalCount < 9
+  const isBusy = disabled || uploading
 
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (isBusy) return
     const files = Array.from(e.target.files || [])
+    e.target.value = ''
     const remaining = 9 - totalCount
     const toAdd = files.slice(0, remaining)
-    if (!productId) {
+    if (queueUploads) {
       onPendingFilesChange([...pendingFiles, ...toAdd])
       return
     }
-    setUploading(true)
-    try {
-      const uploaded: ProductPhoto[] = []
-      for (const file of toAdd) {
-        const result = await uploadMutation.mutateAsync(file)
-        uploaded.push(result)
+    await runProductWrite(async () => {
+      setUploading(true)
+      try {
+        const uploaded: ProductPhoto[] = []
+        for (const file of toAdd) {
+          const result = await uploadMutation.mutateAsync(file)
+          uploaded.push(result)
+          onPhotosChange([...photos, ...uploaded])
+        }
+      } catch {
+        toast.error('Failed to upload photo')
+      } finally {
+        setUploading(false)
       }
-      onPhotosChange([...photos, ...uploaded])
-    } catch {
-      toast.error('Failed to upload photo')
-    } finally {
-      setUploading(false)
-      if (inputRef.current) inputRef.current.value = ''
-    }
+    })
   }
 
   const handleDelete = async (index: number) => {
-    if (!productId) {
-      const newFiles = pendingFiles.filter((_, i) => i !== index)
+    if (isBusy) return
+    if (index >= photos.length) {
+      const newFiles = pendingFiles.filter((_, i) => i !== index - photos.length)
       onPendingFilesChange(newFiles)
       return
     }
     const photo = photos[index]
-    try {
-      await deleteMutation.mutateAsync(photo.id)
-      onPhotosChange(photos.filter((_, i) => i !== index))
-    } catch {
-      toast.error('Failed to delete photo')
-    }
+    await runProductWrite(async () => {
+      try {
+        await deleteMutation.mutateAsync(photo.id)
+        onPhotosChange(photos.filter((_, i) => i !== index).map((photo, i) => ({
+          ...photo, order: i, is_primary: i === 0,
+        })))
+      } catch {
+        toast.error('Failed to delete photo')
+      }
+    })
   }
 
   const handleDragStart = (index: number) => setDragIndex(index)
   const handleDragOver = (e: React.DragEvent) => e.preventDefault()
 
   const handleDrop = async (targetIndex: number) => {
-    if (dragIndex === null || dragIndex === targetIndex) return
-    const reordered = [...allItems]
-    const [moved] = reordered.splice(dragIndex, 1)
-    reordered.splice(targetIndex, 0, moved)
     setDragIndex(null)
+    if (isBusy || dragIndex === null || dragIndex === targetIndex) return
+    const pending = dragIndex >= photos.length
+    if (pending !== (targetIndex >= photos.length)) return
 
-    if (!productId) {
-      const newFiles = reordered.map(item => {
-        const idx = parseInt(item.id.replace('pending-', ''))
-        return pendingFiles[idx]
-      })
-      onPendingFilesChange(newFiles)
+    if (pending) {
+      const reordered = [...pendingFiles]
+      const [moved] = reordered.splice(dragIndex - photos.length, 1)
+      reordered.splice(targetIndex - photos.length, 0, moved)
+      onPendingFilesChange(reordered)
       return
     }
+    const reordered = [...photos]
+    const [moved] = reordered.splice(dragIndex, 1)
+    reordered.splice(targetIndex, 0, moved)
     const newOrder = reordered.map(item => item.id)
-    try {
-      await reorderMutation.mutateAsync(newOrder)
-      onPhotosChange(reordered.map((item, i) => ({ ...item, order: i, is_primary: i === 0 })))
-    } catch {
-      toast.error('Failed to reorder photos')
-    }
+    await runProductWrite(async () => {
+      try {
+        await reorderMutation.mutateAsync(newOrder)
+        onPhotosChange(reordered.map((item, i) => ({ ...item, order: i, is_primary: i === 0 })))
+      } catch {
+        toast.error('Failed to reorder photos')
+      }
+    })
   }
 
   return (
@@ -107,15 +150,21 @@ export function PhotoUploadGrid({ productId, photos, pendingFiles, onPhotosChang
         {allItems.map((item, index) => (
           <div
             key={item.id}
-            draggable
+            draggable={!isBusy}
             onDragStart={() => handleDragStart(index)}
+            onDragEnd={() => setDragIndex(null)}
             onDragOver={handleDragOver}
             onDrop={() => handleDrop(index)}
             className={`relative aspect-square rounded-lg border-2 overflow-hidden cursor-grab ${
               item.is_primary ? 'border-primary' : 'border-border'
             } ${dragIndex === index ? 'opacity-50' : ''}`}
           >
-            <img src={item.image_url || ''} alt="" className="w-full h-full object-cover" />
+            <img
+              ref={index >= photos.length ? image => { previewImages.current[index - photos.length] = image } : undefined}
+              src={item.image_url ?? undefined}
+              alt=""
+              className="w-full h-full object-cover"
+            />
             {item.is_primary && (
               <span className="absolute top-1 left-1 bg-primary text-primary-foreground text-[10px] px-1.5 py-0.5 rounded font-medium">
                 Main
@@ -123,6 +172,8 @@ export function PhotoUploadGrid({ productId, photos, pendingFiles, onPhotosChang
             )}
             <button
               type="button"
+              aria-label={`Remove photo ${index + 1}`}
+              disabled={isBusy}
               onClick={() => handleDelete(index)}
               className="absolute top-1 right-1 bg-black/60 text-white rounded-full w-5 h-5 flex items-center justify-center hover:bg-black/80"
             >
@@ -135,18 +186,21 @@ export function PhotoUploadGrid({ productId, photos, pendingFiles, onPhotosChang
             <ImagePlus className="w-6 h-6 mb-1" />
             <span className="text-xs">{uploading ? 'Uploading...' : 'Add Photo'}</span>
             <input
-              ref={inputRef}
               type="file"
               accept="image/*"
               multiple
               className="hidden"
               onChange={handleFileSelect}
-              disabled={uploading}
+              disabled={isBusy}
             />
           </label>
         )}
       </div>
-      <p className="text-xs text-muted-foreground">Drag to reorder. First photo is the main photo.</p>
+      <p className="text-xs text-muted-foreground">
+        {photos.length > 0 && pendingFiles.length > 0
+          ? 'Drag to reorder uploaded or pending photos within their groups. The first photo is the main photo.'
+          : 'Drag to reorder. First photo is the main photo.'}
+      </p>
     </div>
   )
 }

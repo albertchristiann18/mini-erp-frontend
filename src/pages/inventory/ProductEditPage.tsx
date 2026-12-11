@@ -26,6 +26,7 @@ export default function ProductEditPage() {
     pendingFiles,
     setPhotos,
     setPendingFiles,
+    runProductWrite,
     brand,
     setBrand,
     dim1Key,
@@ -112,13 +113,15 @@ export default function ProductEditPage() {
           form={form}
           categories={categories}
           isEditing={isEditing}
+          isSaving={isSaving}
           brand={brand}
           setBrand={setBrand}
           photos={photos}
           pendingFiles={pendingFiles}
           onPhotosChange={setPhotos}
           onPendingFilesChange={setPendingFiles}
-          productId={isEditing ? (id ?? null) : null}
+          runProductWrite={runProductWrite}
+          productId={id ?? null}
         />
 
         {/* Variasi Section */}

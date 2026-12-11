@@ -10,6 +10,8 @@ import React from 'react'
 import { useProductEdit } from '../../../hooks/inventory/useProductEdit'
 import { toast } from '../../../lib/toast'
 
+const navigate = vi.hoisted(() => vi.fn())
+
 vi.mock('../../../hooks/api/inventory', () => ({
   useProduct: vi.fn(() => ({ data: undefined, isLoading: false })),
   useCategories: vi.fn(() => ({ data: undefined, isLoading: false })),
@@ -17,6 +19,7 @@ vi.mock('../../../hooks/api/inventory', () => ({
   useUpdateProduct: vi.fn(() => ({ mutateAsync: vi.fn().mockResolvedValue({}), isPending: false })),
   useSaveVariants: vi.fn(() => ({ mutateAsync: vi.fn().mockResolvedValue({}), isPending: false })),
   useSaveAnyVariants: vi.fn(() => ({ mutateAsync: vi.fn().mockResolvedValue({}), isPending: false })),
+  useUploadAnyProductPhoto: vi.fn(() => ({ mutateAsync: vi.fn().mockResolvedValue({}), isPending: false })),
   useUploadAnyVariantPhoto: vi.fn(() => ({ mutateAsync: vi.fn().mockResolvedValue({}), isPending: false })),
   useUploadDimensionImage: vi.fn(() => ({ mutateAsync: vi.fn().mockResolvedValue({ photo_url: 'http://x.com/img.jpg' }), isPending: false })),
   useDeleteDimensionImage: vi.fn(() => ({ mutateAsync: vi.fn().mockResolvedValue({}), isPending: false })),
@@ -32,7 +35,7 @@ vi.mock('../../../hooks/api/inventory', () => ({
 
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual('react-router-dom')
-  return { ...actual, useParams: vi.fn(() => ({})), useNavigate: vi.fn(() => vi.fn()) }
+  return { ...actual, useParams: vi.fn(() => ({})), useNavigate: vi.fn(() => navigate) }
 })
 
 vi.mock('../../../lib/toast', () => ({
@@ -44,6 +47,7 @@ import {
   useProduct, useCategories, useCreateProduct, useUpdateProduct,
   useSaveVariants, useSaveAnyVariants, useProductSuppliers,
   useCreateProductSupplier, useDeleteProductSupplier, useSuppliers,
+  useDeleteDimensionImage, useUploadAnyProductPhoto,
 } from '../../../hooks/api/inventory'
 
 function makeQc() {
@@ -257,6 +261,102 @@ describe('handleBulkFillPrice', () => {
 })
 
 describe('create mode vs edit mode', () => {
+  it('retries variant save on the created product without uploading its photo twice', async () => {
+    const createProduct = vi.fn().mockResolvedValue({ id: 'new-id' })
+    const updateProduct = vi.fn().mockResolvedValue({ id: 'new-id' })
+    const saveVariants = vi.fn().mockRejectedValueOnce(new Error('Temporary failure')).mockResolvedValue({})
+    const photo = { id: 'photo-id', image_url: '/photo.jpg', order: 0, is_primary: true }
+    const uploadPhoto = vi.fn().mockResolvedValue(photo)
+    const file = new File(['photo'], 'product.jpg', { type: 'image/jpeg' })
+    const values = { name: 'New Product', category: 'cat1', description: 'A description with more than 25 characters' }
+    vi.mocked(useParams).mockReturnValue({})
+    vi.mocked(useProduct).mockReturnValue(hookResult(undefined))
+    vi.mocked(useCreateProduct).mockReturnValue(mutationMock({ mutateAsync: createProduct }))
+    vi.mocked(useUpdateProduct).mockReturnValue(mutationMock({ mutateAsync: updateProduct }))
+    vi.mocked(useSaveAnyVariants).mockReturnValue(mutationMock({ mutateAsync: saveVariants }))
+    vi.mocked(useUploadAnyProductPhoto).mockReturnValue(mutationMock({ mutateAsync: uploadPhoto }))
+
+    const { result } = renderHook(() => useProductEdit(), { wrapper })
+    act(() => result.current.setPendingFiles([file]))
+    await act(() => result.current.onSubmit(values))
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(navigate).not.toHaveBeenCalled()
+    await act(() => result.current.onSubmit({ ...values, name: 'Corrected Product' }))
+
+    expect(createProduct).toHaveBeenCalledTimes(1)
+    expect(updateProduct).toHaveBeenCalledWith(expect.objectContaining({
+      id: 'new-id', data: expect.objectContaining({ name: 'Corrected Product' }),
+    }))
+    expect(saveVariants).toHaveBeenCalledTimes(2)
+    expect(saveVariants).toHaveBeenNthCalledWith(2, expect.objectContaining({ productId: 'new-id' }))
+    expect(uploadPhoto).toHaveBeenCalledExactlyOnceWith({ productId: 'new-id', image: file })
+    expect(result.current.photos).toEqual([photo])
+    expect(result.current.pendingFiles).toEqual([])
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith('Product created')
+    expect(navigate).toHaveBeenCalledExactlyOnceWith('/inventory/products/new-id')
+  })
+
+  it('retries only the remaining photos in order after an upload fails', async () => {
+    const makePhoto = (order: number) => ({ id: `photo-${order}`, image_url: `/photo-${order}.jpg`, order, is_primary: order === 0 })
+    const uploadPhoto = vi.fn()
+      .mockResolvedValueOnce(makePhoto(0))
+      .mockRejectedValueOnce(new Error('Temporary failure'))
+      .mockResolvedValueOnce(makePhoto(1))
+      .mockResolvedValueOnce(makePhoto(2))
+    const files = ['front', 'side', 'back'].map(name => new File(['photo'], `${name}.jpg`, { type: 'image/jpeg' }))
+    const values = { name: 'New Product', category: 'cat1', description: 'A description with more than 25 characters' }
+    vi.mocked(useParams).mockReturnValue({})
+    vi.mocked(useProduct).mockReturnValue(hookResult(undefined))
+    vi.mocked(useCreateProduct).mockReturnValue(mutationMock({ mutateAsync: vi.fn().mockResolvedValue({ id: 'new-id' }) }))
+    vi.mocked(useSaveAnyVariants).mockReturnValue(mutationMock())
+    vi.mocked(useUploadAnyProductPhoto).mockReturnValue(mutationMock({ mutateAsync: uploadPhoto }))
+
+    const { result } = renderHook(() => useProductEdit(), { wrapper })
+    act(() => result.current.setPendingFiles(files))
+    await act(() => result.current.onSubmit(values))
+    expect(result.current.photos).toEqual([makePhoto(0)])
+    expect(result.current.pendingFiles).toEqual(files.slice(1))
+    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/side.jpg/))
+    expect(toast.success).not.toHaveBeenCalled()
+
+    await act(() => result.current.onSubmit(values))
+    expect(uploadPhoto.mock.calls.map(([{ image }]) => image)).toEqual([files[0], files[1], files[1], files[2]])
+    expect(result.current.photos).toEqual([makePhoto(0), makePhoto(1), makePhoto(2)])
+    expect(result.current.pendingFiles).toEqual([])
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith('Product created')
+  })
+
+  it('retries a failed dimension deletion and accepts an image already removed by the product update', async () => {
+    const deleteImage = vi.fn().mockRejectedValueOnce({ status: 404 }).mockRejectedValueOnce(new Error('Temporary failure')).mockResolvedValue(undefined)
+    vi.mocked(useParams).mockReturnValue({ id: '123' })
+    vi.mocked(useProduct).mockReturnValue(hookResult({
+      ...baseProduct,
+      dim1_key: 'Warna',
+      dim1_options: ['Merah', 'Biru'],
+      dim2_key: 'Ukuran',
+      dim2_options: ['S'],
+      dimension_images: ['Merah', 'Biru'].map(dim_value => ({ dim_key: 'Warna', dim_value, photo_url: '/photo.jpg' })),
+    }))
+    vi.mocked(useUpdateProduct).mockReturnValue(mutationMock())
+    vi.mocked(useSaveVariants).mockReturnValue(mutationMock())
+    vi.mocked(useDeleteDimensionImage).mockReturnValue(mutationMock({ mutateAsync: deleteImage }))
+    const values = { name: 'Product', category: 'cat1', description: 'A description with more than 25 characters' }
+
+    const { result } = renderHook(() => useProductEdit(), { wrapper })
+    act(() => result.current.handleSwapConfirmed())
+    await act(() => result.current.onSubmit(values))
+    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/Biru/))
+    expect(toast.success).not.toHaveBeenCalled()
+
+    await act(() => result.current.onSubmit(values))
+    expect(deleteImage.mock.calls).toEqual([
+      [{ dimKey: 'Warna', dimValue: 'Merah' }],
+      [{ dimKey: 'Warna', dimValue: 'Biru' }],
+      [{ dimKey: 'Warna', dimValue: 'Biru' }],
+    ])
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith('Product saved')
+  })
+
   it('in create mode: calls createMutation then saveAnyVariants on submit', async () => {
     const createMutateAsync = vi.fn().mockResolvedValue({ id: 'new-id' })
     const saveAnyMutateAsync = vi.fn().mockResolvedValue({})

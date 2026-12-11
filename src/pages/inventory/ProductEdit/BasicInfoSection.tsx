@@ -16,12 +16,14 @@ interface BasicInfoSectionProps {
   form: UseFormReturn<ProductFormValues>
   categories: Category[]
   isEditing: boolean
+  isSaving: boolean
   brand: string
   setBrand: (v: string) => void
   photos: ProductPhoto[]
   pendingFiles: File[]
   onPhotosChange: (photos: ProductPhoto[]) => void
   onPendingFilesChange: (files: File[]) => void
+  runProductWrite: (write: () => Promise<void>) => Promise<void>
   productId: string | null
 }
 
@@ -29,12 +31,14 @@ export function BasicInfoSection({
   form,
   categories,
   isEditing,
+  isSaving,
   brand,
   setBrand,
   photos,
   pendingFiles,
   onPhotosChange,
   onPendingFilesChange,
+  runProductWrite,
   productId,
 }: BasicInfoSectionProps) {
   const { register, setValue, watch, formState: { errors } } = form
@@ -107,10 +111,13 @@ export function BasicInfoSection({
         <label className="font-medium text-sm pt-2.5">Images</label>
         <PhotoUploadGrid
           productId={productId}
+          queueUploads={!isEditing}
+          disabled={isSaving}
           photos={photos}
           pendingFiles={pendingFiles}
           onPhotosChange={onPhotosChange}
           onPendingFilesChange={onPendingFilesChange}
+          runProductWrite={runProductWrite}
         />
       </div>
 

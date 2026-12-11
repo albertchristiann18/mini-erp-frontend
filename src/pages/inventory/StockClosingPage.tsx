@@ -5,7 +5,7 @@ import { Input } from '../../components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
 import { useStockClosingReport, useWarehouses } from '../../hooks/api/inventory'
-import { Loading } from '../../components/ui/queryPrimitives'
+import { ErrorState, Loading } from '../../components/ui/queryPrimitives'
 import type { StockMovement } from '../../types/inventory'
 
 interface ClosingRow {
@@ -19,10 +19,15 @@ interface ClosingRow {
   after_qty: number
 }
 
+function csvTextCell(value: string): string {
+  const literal = /^(?:[\t\r\n]|\s*[=+@＝＋＠－-])/.test(value) ? `'${value}` : value
+  return `"${literal.replaceAll('"', '""')}"`
+}
+
 function exportCsv(rows: ClosingRow[], month: string): void {
   const header = "SKU Variant,Variant Name,Beginning,In,Out,Adjustment,After"
   const lines = rows.map(r =>
-    [r.sku_variant_code, r.variant_name, r.beginning_qty, r.in_qty, r.out_qty, r.adj_qty, r.after_qty].join(",")
+    [csvTextCell(r.sku_variant_code), csvTextCell(r.variant_name), r.beginning_qty, r.in_qty, r.out_qty, r.adj_qty, r.after_qty].join(",")
   )
   const csv = [header, ...lines].join("\n")
   const blob = new Blob([csv], { type: "text/csv" })
@@ -46,10 +51,10 @@ export default function StockClosingPage() {
   const { data: warehousesData } = useWarehouses()
   const warehouses = warehousesData?.results ?? []
 
-  const { data, isLoading } = useStockClosingReport(month, warehouseId !== "all" ? warehouseId : "")
+  const { data, isLoading, isFetching, error, refetch } = useStockClosingReport(month, warehouseId !== "all" ? warehouseId : "")
 
   const rows: ClosingRow[] = useMemo(() => {
-    const movements = data?.results ?? []
+    const movements = data ?? []
     const map = new Map<string, StockMovement[]>()
     movements.forEach(m => {
       const existing = map.get(m.product_variant) ?? []
@@ -119,7 +124,7 @@ export default function StockClosingPage() {
             variant="outline"
             size="sm"
             onClick={() => exportCsv(rows, month)}
-            disabled={rows.length === 0}
+            disabled={isFetching || !!error || rows.length === 0}
           >
             <Download className="h-4 w-4 mr-1" />
             Export CSV
@@ -127,10 +132,12 @@ export default function StockClosingPage() {
         </div>
       </div>
 
-      <div className="text-sm text-muted-foreground">
-        {rows.length} variants with movements in {month}
-        {warehouseId !== "all" ? ` · ${warehouses.find(w => w.id === warehouseId)?.name ?? ""}` : ""}
-      </div>
+      {!isLoading && !error && (
+        <div className="text-sm text-muted-foreground">
+          {rows.length} variants with movements in {month}
+          {warehouseId !== "all" ? ` · ${warehouses.find(w => w.id === warehouseId)?.name ?? ""}` : ""}
+        </div>
+      )}
 
       <div className="rounded-lg border bg-card">
         <Table>
@@ -149,6 +156,12 @@ export default function StockClosingPage() {
               <TableRow>
                 <TableCell colSpan={6}>
                   <Loading />
+                </TableCell>
+              </TableRow>
+            ) : error ? (
+              <TableRow>
+                <TableCell colSpan={6}>
+                  <ErrorState error={error} onRetry={refetch} />
                 </TableCell>
               </TableRow>
             ) : rows.length === 0 ? (

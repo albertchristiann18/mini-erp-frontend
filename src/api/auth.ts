@@ -4,9 +4,6 @@ import type { AuthUser, AuthTokens } from '../types/auth'
 export const login = (username: string, password: string): Promise<AuthTokens> =>
   http.post<AuthTokens>('/api/token/', { username, password })
 
-export const refreshToken = (refresh: string): Promise<AuthTokens> =>
-  http.post<AuthTokens>('/api/token/refresh/', { refresh })
-
 export const getMe = (): Promise<AuthUser> =>
   http.get<AuthUser>('/api/profile/')
 

@@ -4,7 +4,7 @@ import {
   getProductVariantStocks, getStockMovements, bulkUpdateInventory, adjustStock, getAvgSales, getInventorySummary,
 } from '../../../api/inventory'
 import type { BulkUpdateResult } from '../../../api/inventory'
-import type { InventorySummaryResponse } from '../../../types/inventory'
+import type { InventorySummaryResponse, StockMovement } from '../../../types/inventory'
 import {
   productVariantStockKeys, stockMovementKeys, warehouseKeys, inventorySummaryKeys, avgSalesKeys,
 } from '../../../lib/inventoryKeys'
@@ -46,16 +46,23 @@ export const useStockClosingReport = (month: string, warehouseId: string) => {
   const lastDay = new Date(parseInt(year), parseInt(mon), 0).getDate()
   const monthEnd = `${year}-${mon}-${String(lastDay).padStart(2, '0')}`
 
-  return useQuery({
+  return useQuery<StockMovement[], ApiError>({
     queryKey: stockMovementKeys.list({ month, warehouseId }),
-    queryFn: () => {
+    queryFn: async ({ signal }) => {
       const params: Record<string, string | number> = {
         page_size: 1000,
         cdate_after: monthStart,
         cdate_before: monthEnd,
       }
       if (warehouseId) params.warehouse = warehouseId
-      return getStockMovements(params)
+
+      const movements: StockMovement[] = []
+      for (let page = 1; ; page += 1) {
+        signal.throwIfAborted()
+        const response = await getStockMovements({ ...params, page })
+        movements.push(...response.results)
+        if (!response.next) return movements
+      }
     },
     enabled: !!month,
     staleTime: STALE_VOLATILE,

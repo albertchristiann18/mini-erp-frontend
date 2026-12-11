@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent } from '@testing-library/react'
+import { act, render, screen, waitFor, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
@@ -12,6 +12,7 @@ vi.mock('../../../hooks/api/inventory', () => ({
   useUpdateProduct: vi.fn(),
   useSaveVariants: vi.fn(),
   useSaveAnyVariants: vi.fn(() => ({ mutateAsync: vi.fn().mockResolvedValue({}), isPending: false })),
+  useUploadAnyProductPhoto: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
   useUploadAnyVariantPhoto: vi.fn(() => ({ mutateAsync: vi.fn().mockResolvedValue({}), isPending: false })),
   useProductSuppliers: vi.fn(),
   useCreateProductSupplier: vi.fn(),
@@ -45,7 +46,7 @@ vi.mock('../../../lib/toast', () => ({
 import {
   useProduct, useCategories, useCreateProduct, useUpdateProduct, useSaveVariants,
   useProductSuppliers, useCreateProductSupplier, useDeleteProductSupplier, useSuppliers,
-  useSaveAnyVariants,
+  useSaveAnyVariants, useUploadAnyProductPhoto, useDeleteProductPhoto,
 } from '../../../hooks/api/inventory'
 import { useParams } from 'react-router-dom'
 import { toast } from '../../../lib/toast'
@@ -196,19 +197,7 @@ it('removing a chip with stock shows error toast and keeps the row', async () =>
   expect(screen.getByText('Daftar Variasi (1)')).toBeInTheDocument()
 })
 
-it('submit calls createMutation then useSaveAnyVariants on create flow', async () => {
-  const createMutateAsync = vi.fn().mockResolvedValue({ id: 'new-id' })
-  const saveAnyMutateAsync = vi.fn().mockResolvedValue({})
-  vi.mocked(useParams).mockReturnValue({})
-  vi.mocked(useProduct).mockReturnValue(hookResult(undefined))
-  vi.mocked(useCategories).mockReturnValue(hookResult(mockCategories))
-  vi.mocked(useCreateProduct).mockReturnValue(mutationMock({ mutateAsync: createMutateAsync }))
-  vi.mocked(useUpdateProduct).mockReturnValue(mutationMock())
-  vi.mocked(useSaveVariants).mockReturnValue(mutationMock())
-  vi.mocked(useSaveAnyVariants).mockReturnValue(mutationMock({ mutateAsync: saveAnyMutateAsync }))
-
-  renderPage()
-
+async function fillNewProductForm() {
   await userEvent.type(screen.getByPlaceholderText(/enter product name/i), 'New Product')
 
   await userEvent.click(screen.getByRole('combobox'))
@@ -224,6 +213,21 @@ it('submit calls createMutation then useSaveAnyVariants on create flow', async (
   for (const input of spinbuttons) {
     await userEvent.type(input, '1')
   }
+}
+
+it('submit calls createMutation then useSaveAnyVariants on create flow', async () => {
+  const createMutateAsync = vi.fn().mockResolvedValue({ id: 'new-id' })
+  const saveAnyMutateAsync = vi.fn().mockResolvedValue({})
+  vi.mocked(useParams).mockReturnValue({})
+  vi.mocked(useProduct).mockReturnValue(hookResult(undefined))
+  vi.mocked(useCategories).mockReturnValue(hookResult(mockCategories))
+  vi.mocked(useCreateProduct).mockReturnValue(mutationMock({ mutateAsync: createMutateAsync }))
+  vi.mocked(useUpdateProduct).mockReturnValue(mutationMock())
+  vi.mocked(useSaveVariants).mockReturnValue(mutationMock())
+  vi.mocked(useSaveAnyVariants).mockReturnValue(mutationMock({ mutateAsync: saveAnyMutateAsync }))
+
+  renderPage()
+  await fillNewProductForm()
 
   const form = document.querySelector('form')!
   fireEvent.submit(form)
@@ -234,6 +238,49 @@ it('submit calls createMutation then useSaveAnyVariants on create flow', async (
   await waitFor(() => {
     expect(saveAnyMutateAsync).toHaveBeenCalled()
   })
+})
+
+it('waits for an uploaded photo deletion before retrying a partial product save', async () => {
+  const front = new File(['front'], 'front.jpg', { type: 'image/jpeg' })
+  const back = new File(['back'], 'back.jpg', { type: 'image/jpeg' })
+  const createPreview = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:pending-product-photo')
+  const uploadPhoto = vi.fn()
+    .mockResolvedValueOnce({ id: 'front-id', image_url: '/front.jpg', order: 0, is_primary: true })
+    .mockRejectedValueOnce(new Error('Upload interrupted'))
+    .mockResolvedValueOnce({ id: 'back-id', image_url: '/back.jpg', order: 0, is_primary: true })
+  let finishDeletion = () => {}
+  const deletePhoto = vi.fn(() => new Promise<void>(resolve => { finishDeletion = resolve }))
+  vi.mocked(useParams).mockReturnValue({})
+  vi.mocked(useProduct).mockReturnValue(hookResult(undefined))
+  vi.mocked(useCategories).mockReturnValue(hookResult(mockCategories))
+  vi.mocked(useCreateProduct).mockReturnValue(mutationMock({ mutateAsync: vi.fn().mockResolvedValue({ id: 'new-id' }) }))
+  vi.mocked(useUpdateProduct).mockReturnValue(mutationMock())
+  vi.mocked(useSaveVariants).mockReturnValue(mutationMock())
+  vi.mocked(useUploadAnyProductPhoto).mockReturnValue(mutationMock({ mutateAsync: uploadPhoto }))
+  vi.mocked(useDeleteProductPhoto).mockReturnValue(mutationMock({ mutateAsync: deletePhoto }))
+
+  try {
+    renderPage()
+    await fillNewProductForm()
+    await userEvent.upload(screen.getByLabelText('Add Photo'), [front, back])
+    const form = document.querySelector('form')!
+    fireEvent.submit(form)
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/back\.jpg/)))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove photo 1' }))
+    expect(deletePhoto).toHaveBeenCalledExactlyOnceWith('front-id')
+    expect(screen.getByRole('button', { name: /create product|saving/i })).toBeDisabled()
+
+    await act(async () => { fireEvent.submit(form) })
+    expect(uploadPhoto).toHaveBeenCalledTimes(2)
+
+    await act(async () => finishDeletion())
+    expect(screen.getByRole('button', { name: 'Create Product' })).toBeEnabled()
+    fireEvent.submit(form)
+    await waitFor(() => expect(uploadPhoto).toHaveBeenNthCalledWith(3, { productId: 'new-id', image: back }))
+  } finally {
+    createPreview.mockRestore()
+  }
 })
 
 it('does NOT render old Supplier Link form row in the basic info card', () => {

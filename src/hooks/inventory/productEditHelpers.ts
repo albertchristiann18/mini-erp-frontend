@@ -75,6 +75,7 @@ export interface UseProductEditResult {
   pendingFiles: File[]
   setPhotos: (photos: ProductPhoto[]) => void
   setPendingFiles: (files: File[]) => void
+  runProductWrite: (write: () => Promise<void>) => Promise<void>
 
   // brand
   brand: string
