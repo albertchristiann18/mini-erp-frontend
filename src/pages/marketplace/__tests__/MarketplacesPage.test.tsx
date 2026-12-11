@@ -1,8 +1,10 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { vi, it, expect } from 'vitest'
+import { toast } from '../../../lib/toast'
+import type { ApiError } from '../../../lib/errors'
 import MarketplacesPage from '../MarketplacesPage'
 
 const mockUseCompanyMarketplaces = vi.fn()
@@ -22,6 +24,10 @@ vi.mock('../../../contexts/AuthContext', () => ({
   useAuth: (...args: unknown[]) => mockUseAuth(...args),
 }))
 
+vi.mock('../../../lib/toast', () => ({
+  toast: { success: vi.fn() },
+}))
+
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
@@ -33,6 +39,12 @@ function renderPage() {
   )
 }
 
+async function openCreateDialog() {
+  renderPage()
+  await userEvent.click(screen.getByRole('button', { name: /new marketplace/i }))
+  return screen.getByRole('dialog', { name: 'New Marketplace' })
+}
+
 const mockMarketplaces = [
   { id: 'm1', company_id: 'c1', name: 'Shopee', is_active: true, cdate: '', udate: '' },
   { id: 'm2', company_id: 'c1', name: 'Tokopedia', is_active: true, cdate: '', udate: '' },
@@ -41,6 +53,14 @@ const mockMarketplaces = [
 const baseListHook = { data: { results: mockMarketplaces, count: 2, next: null, previous: null }, isLoading: false, isError: false, error: null, refetch: vi.fn() }
 const emptyListHook = { data: { results: [], count: 0, next: null, previous: null }, isLoading: false, isError: false, error: null, refetch: vi.fn() }
 const baseMutateMock = { mutateAsync: vi.fn(), isPending: false }
+
+function mockStaffCreate(mutateAsync: typeof baseMutateMock.mutateAsync) {
+  mockUseAuth.mockReturnValue({ user: { is_staff: true } })
+  mockUseCompanyMarketplaces.mockReturnValue(emptyListHook)
+  mockUseCreateCompanyMarketplace.mockReturnValue({ ...baseMutateMock, mutateAsync })
+  mockUseUpdateCompanyMarketplace.mockReturnValue(baseMutateMock)
+  mockUseDeleteCompanyMarketplace.mockReturnValue(baseMutateMock)
+}
 
 it('test_renders_list', () => {
   mockUseAuth.mockReturnValue({ user: { is_staff: true } })
@@ -152,4 +172,37 @@ it('disables submit button while request is in flight', async () => {
 
   const submitBtn = screen.getByRole('button', { name: /saving/i })
   expect(submitBtn).toBeDisabled()
+})
+
+it('creates an inactive marketplace and closes the form after saving', async () => {
+  const mutateAsync = vi.fn().mockResolvedValue({
+    id: 'm3', company_id: 'c1', name: 'Lazada', is_active: false, cdate: '', udate: '',
+  })
+  mockStaffCreate(mutateAsync)
+
+  const dialog = await openCreateDialog()
+  await userEvent.type(within(dialog).getByPlaceholderText('Marketplace name'), 'Lazada')
+  await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Active' }))
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
+
+  expect(mutateAsync).toHaveBeenCalledWith({ name: 'Lazada', is_active: false })
+  await waitFor(() => expect(dialog).not.toBeInTheDocument())
+  expect(vi.mocked(toast.success)).toHaveBeenCalledWith('Marketplace created')
+})
+
+it('keeps the marketplace form open and shows a rejected name', async () => {
+  const error: ApiError = {
+    status: 400,
+    message: 'Invalid marketplace',
+    fieldErrors: { name: 'This marketplace name is already in use' },
+  }
+  mockStaffCreate(vi.fn().mockRejectedValue(error))
+
+  const dialog = await openCreateDialog()
+  const name = within(dialog).getByPlaceholderText('Marketplace name')
+  await userEvent.type(name, 'Shopee')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
+
+  expect(await within(dialog).findByText('This marketplace name is already in use')).toBeVisible()
+  expect(name).toHaveValue('Shopee')
 })
