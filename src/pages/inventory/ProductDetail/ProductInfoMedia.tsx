@@ -1,4 +1,5 @@
 import type { Product, ProductPhoto } from '../../../types/inventory'
+import { ProtectedImage } from '../../../components/ui/protected-image'
 
 export interface ProductInfoMediaProps {
   product: Product
@@ -48,7 +49,7 @@ export function ProductInfoMedia({ product, photos }: ProductInfoMediaProps) {
               {photos.map(photo => (
                 <div key={photo.id} className="aspect-square rounded overflow-hidden bg-muted">
                   {photo.image_url
-                    ? <img src={photo.image_url} alt="" className="w-full h-full object-cover" />
+                    ? <ProtectedImage src={photo.image_url} alt="" className="w-full h-full object-cover" />
                     : <div className="w-full h-full flex items-center justify-center text-xs text-muted-foreground">No image</div>
                   }
                 </div>

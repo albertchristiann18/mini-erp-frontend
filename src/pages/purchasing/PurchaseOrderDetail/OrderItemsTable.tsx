@@ -6,6 +6,7 @@ import React, { useMemo } from 'react'
 import { ChevronDown, ExternalLink, ImagePlus, Trash2 } from 'lucide-react'
 import { Button } from '../../../components/ui/button'
 import { Input } from '../../../components/ui/input'
+import { ProtectedImage } from '../../../components/ui/protected-image'
 import { cn, formatIDR } from '../../../lib/utils'
 import type { PurchaseOrder, PurchaseOrderDetail, ReplenishmentItem } from '../../../types/purchasing'
 import { getCurrencySymbol, formatForeignAmount, doiAfterColor } from '../../../hooks/purchasing/purchaseOrderDetailHelpers'
@@ -151,7 +152,7 @@ export function OrderItemsTable({
               <td colSpan={2} className="px-3 py-2 whitespace-nowrap">
                 <div className="flex items-center gap-1.5">
                   <ChevronDown className={cn('h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform', isCollapsed && '-rotate-90')} />
-                  {group.productPhotoUrl ? <img src={group.productPhotoUrl} alt={group.productName} className="h-6 w-6 rounded object-cover shrink-0 border border-border" /> : <div className="h-6 w-6 rounded bg-muted shrink-0" />}
+                  {group.productPhotoUrl ? <ProtectedImage src={group.productPhotoUrl} alt={group.productName} className="h-6 w-6 rounded object-cover shrink-0 border border-border" /> : <div className="h-6 w-6 rounded bg-muted shrink-0" />}
                   <span className="font-bold text-foreground">{group.productName}</span>
                   {group.productSupplierLink && (
                     <a href={group.productSupplierLink} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} className="flex items-center gap-0.5 text-blue-500 hover:text-blue-600 text-xs shrink-0">
@@ -195,15 +196,20 @@ export function OrderItemsTable({
                       <tr className="border-b last:border-b-0 hover:bg-muted/10 transition-colors">
                         <td colSpan={2} className="pl-4 pr-3 py-1.5 whitespace-nowrap">
                           <div className="flex items-center gap-2">
-                            <label className={`relative w-7 h-7 rounded border overflow-hidden shrink-0 cursor-pointer ${uploadingVariantPhoto[item.variant_id] ? 'opacity-50' : 'hover:opacity-80'}`}>
-                              {variantPhotoOverrides[item.variant_id] || item.product_photo_url ? (
-                                <img src={variantPhotoOverrides[item.variant_id] ?? item.product_photo_url ?? ''} alt="" className="w-full h-full object-cover" />
-                              ) : (
-                                <div className="w-full h-full flex items-center justify-center bg-muted text-muted-foreground"><ImagePlus className="w-3.5 h-3.5" /></div>
-                              )}
-                              <input type="file" accept="image/*" className="hidden" disabled={uploadingVariantPhoto[item.variant_id]}
-                                onChange={e => { const file = e.target.files?.[0]; if (file) onVariantPhotoUpload(item.variant_id, item.product_id, file); e.target.value = '' }} />
-                            </label>
+                            <div className="group relative flex shrink-0 items-center gap-1">
+                              <div className={cn('peer size-7 overflow-hidden rounded border', uploadingVariantPhoto[item.variant_id] ? 'opacity-50' : 'group-hover:opacity-80')}>
+                                {variantPhotoOverrides[item.variant_id] || item.product_photo_url ? (
+                                  <ProtectedImage src={variantPhotoOverrides[item.variant_id] ?? item.product_photo_url ?? ''} alt="" className="w-full h-full object-cover" />
+                                ) : (
+                                  <div className="w-full h-full flex items-center justify-center bg-muted text-muted-foreground"><ImagePlus className="w-3.5 h-3.5" /></div>
+                                )}
+                              </div>
+                              <label className="absolute inset-0 flex cursor-pointer items-center justify-center rounded focus-within:ring-2 focus-within:ring-ring [&>svg]:hidden peer-has-[button]:static peer-has-[button]:size-7 peer-has-[button]:[&>svg]:block">
+                                <ImagePlus aria-hidden className="size-3.5 text-muted-foreground" />
+                                <input type="file" accept="image/*" aria-label={`Upload photo for ${item.product_variant_name}`} className="sr-only" disabled={uploadingVariantPhoto[item.variant_id]}
+                                  onChange={e => { const file = e.target.files?.[0]; if (file) onVariantPhotoUpload(item.variant_id, item.product_id, file); e.target.value = '' }} />
+                              </label>
+                            </div>
                             <div className="flex flex-col min-w-0"><span className="font-mono font-medium">{item.product_variant_name}</span>{item.sku_variant_code && <span className="text-[10px] text-muted-foreground font-mono leading-tight">{item.sku_variant_code}</span>}</div>
                           </div>
                         </td>

@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react'
 import { Input } from '../../components/ui/input'
 import { Card } from '../../components/ui/card'
 import { Button } from '../../components/ui/button'
+import { ProtectedImage } from '../../components/ui/protected-image'
 import { Loading, ErrorState, Empty } from '../../components/ui/queryPrimitives'
 import { useInventorySummary, useAvgSales } from '../../hooks/api/inventory'
 import { Pagination } from '../../components/Pagination'
@@ -153,7 +154,7 @@ export default function InventoryDashboardPage() {
                   {isFirst && (
                     <td className="p-2 align-top" rowSpan={product.variants.length}>
                       {product.photo_url
-                        ? <img src={product.photo_url} alt="" className="h-8 w-8 rounded object-cover" />
+                        ? <ProtectedImage src={product.photo_url} alt="" className="h-8 w-8 rounded object-cover" />
                         : <div className="h-8 w-8 rounded bg-muted flex items-center justify-center text-muted-foreground text-xs">?</div>
                       }
                     </td>

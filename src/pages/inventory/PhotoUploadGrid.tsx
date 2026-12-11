@@ -1,5 +1,6 @@
 import { useState, useRef } from 'react'
 import { X, ImagePlus } from 'lucide-react'
+import { ProtectedImage } from '../../components/ui/protected-image'
 import type { ProductPhoto } from '../../types/inventory'
 import { useUploadProductPhoto, useDeleteProductPhoto, useReorderProductPhotos } from '../../hooks/api/inventory'
 import { toast } from '../../lib/toast'
@@ -115,7 +116,7 @@ export function PhotoUploadGrid({ productId, photos, pendingFiles, onPhotosChang
               item.is_primary ? 'border-primary' : 'border-border'
             } ${dragIndex === index ? 'opacity-50' : ''}`}
           >
-            <img src={item.image_url || ''} alt="" className="w-full h-full object-cover" />
+            <ProtectedImage src={item.image_url || ''} alt="" className="w-full h-full object-cover" />
             {item.is_primary && (
               <span className="absolute top-1 left-1 bg-primary text-primary-foreground text-[10px] px-1.5 py-0.5 rounded font-medium">
                 Main

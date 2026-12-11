@@ -1,9 +1,12 @@
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { http, HttpResponse } from 'msw'
 import { MemoryRouter } from 'react-router-dom'
-import { vi, it, expect } from 'vitest'
+import { vi, it, expect, describe } from 'vitest'
 import ProductDetailPage from '../ProductDetailPage'
 import { toast } from '../../../lib/toast'
+import { apiBaseUrl, registerBrowserBlobServer } from '../../../test/apiHookTestUtils'
+import { server } from '../../../test/mswServer'
 
 const mockUseProduct = vi.fn()
 const mockUseSaveVariants = vi.fn()
@@ -105,6 +108,64 @@ it('test_product_detail_shows_suppliers_section', () => {
   expect(screen.getByText('Suppliers')).toBeInTheDocument()
   expect(screen.getByText('Alpha Supplies')).toBeInTheDocument()
   expect(screen.getByText('Beta Trading')).toBeInTheDocument()
+})
+
+describe('private gallery images', () => {
+  const { createObjectURL, revokeObjectURL } = registerBrowserBlobServer('gallery-test-token')
+  createObjectURL.mockReturnValue('blob:gallery-photo')
+
+  it.each([
+    { name: 'renders a private gallery photo using the signed-in API session', retry: false },
+    { name: 'retries an unavailable private gallery photo', retry: true },
+  ])('$name', async ({ retry }) => {
+    const photoPath = `${apiBaseUrl}/product/00000000-0000-4000-8000-000000000001/photo-proxy/`
+    const photoUrl = `${photoPath}?source=gallery&id=00000000-0000-4000-8000-000000000002`
+    const signedUrl = 'https://assets.example/product/00000000-0000-4000-8000-000000000001/photo-proxy/?signature=signed'
+    let request: Request | undefined
+    let unavailable = retry
+    server.use(http.get(photoPath, ({ request: photoRequest }) => {
+      request = photoRequest
+      if (unavailable) {
+        unavailable = false
+        return new HttpResponse(null, { status: 404 })
+      }
+      return new HttpResponse(new Uint8Array([1, 2, 3]), { headers: { 'Content-Type': 'image/png' } })
+    }))
+    mockUseAuth.mockReturnValue({ user: { is_staff: true } })
+    mockUseProduct.mockReturnValue({
+      data: {
+        ...baseProduct,
+        photos: [
+          { id: 'photo-1', image_url: photoUrl, order: 0, is_primary: true },
+          { id: 'photo-2', image_url: signedUrl, order: 1, is_primary: false },
+        ],
+      },
+      isLoading: false,
+    })
+    mockUseSaveVariants.mockReturnValue({ mutateAsync: vi.fn(), isPending: false })
+    mockUseProductSuppliers.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null } })
+    mockUseProductBusinessEntities.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null } })
+    mockUseAttachBusinessEntity.mockReturnValue({ mutate: vi.fn() })
+    mockUseDetachBusinessEntity.mockReturnValue({ mutate: vi.fn() })
+    mockUseBusinessEntities.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null } })
+
+    const { unmount } = renderPage()
+    try {
+      if (retry) {
+        await screen.findByRole('alert')
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+      }
+      await waitFor(() => expect(screen.getAllByAltText('').map(image => image.getAttribute('src'))).toEqual([
+        'blob:gallery-photo', signedUrl,
+      ]))
+      expect(request?.url).toBe(photoUrl)
+      expect(request?.headers.get('authorization')).toBe('Bearer gallery-test-token')
+      expect(createObjectURL.mock.calls[0]?.[0]).toMatchObject({ type: 'image/png', size: 3 })
+    } finally {
+      unmount()
+    }
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:gallery-photo')
+  })
 })
 
 it('test_product_detail_supplier_link_renders', () => {
