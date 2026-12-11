@@ -1,38 +1,38 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { vi, it, expect } from 'vitest'
+import { afterEach, beforeEach, vi, it, expect } from 'vitest'
+import { getStockClosingReport, getStockMovements } from '../../../api/inventory'
+import { useWarehouses } from '../../../hooks/api/inventory'
 import StockClosingPage from '../StockClosingPage'
 
-vi.mock('../../../hooks/api/inventory', () => ({
-  useStockClosingReport: vi.fn(),
-  useWarehouses: vi.fn(),
+vi.mock('../../../api/inventory', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../../api/inventory')>(),
+  getStockClosingReport: vi.fn(),
+  getStockMovements: vi.fn(),
 }))
 
-import { useStockClosingReport, useWarehouses } from '../../../hooks/api/inventory'
+vi.mock('../../../hooks/api/inventory/warehouses', () => ({
+  useWarehouses: vi.fn(),
+}))
 
 const mockWarehouses = {
   results: [
     { id: 'w1', name: 'Warehouse A', company: 'c1', address: '', is_active: true, cdate: '', udate: '' },
-  ],
-  count: 1, next: null, previous: null,
-}
-
-const mockStockData = {
-  results: [
-    {
-      id: 'm1', company: 'c1', product_variant: 'v1',
-      product_variant_name: 'Blue / M', warehouse: 'w1', warehouse_name: 'Warehouse A',
-      movement_type: 'INBOUND', quantity: 10, balance_before: 0, balance_after: 10,
-      reference_number: '', note: '', cdate: '2026-05-15T10:00:00Z',
-    },
-    {
-      id: 'm2', company: 'c1', product_variant: 'v1',
-      product_variant_name: 'Blue / M', warehouse: 'w1', warehouse_name: 'Warehouse A',
-      movement_type: 'OUTBOUND', quantity: -3, balance_before: 10, balance_after: 7,
-      reference_number: '', note: '', cdate: '2026-05-20T10:00:00Z',
-    },
+    { id: 'w2', name: 'Warehouse B', company: 'c1', address: '', is_active: true, cdate: '', udate: '' },
   ],
   count: 2, next: null, previous: null,
+}
+
+const allWarehouseRow = {
+  variant_id: 'v1',
+  sku_variant_code: 'SKU-123',
+  variant_name: 'Blue / M',
+  beginning_qty: 40,
+  in_qty: 10,
+  out_qty: 3,
+  adj_qty: -2,
+  after_qty: 45,
 }
 
 function renderPage() {
@@ -44,54 +44,85 @@ function renderPage() {
   )
 }
 
-const hookResult = (data: unknown) => ({ data, isLoading: false }) as never
-
-it('renders "Stock Closing Report" heading', () => {
-  vi.mocked(useStockClosingReport).mockReturnValue(hookResult(mockStockData))
-  vi.mocked(useWarehouses).mockReturnValue(hookResult(mockWarehouses))
-  renderPage()
-  expect(screen.getByText('Stock Closing Report')).toBeInTheDocument()
+beforeEach(() => {
+  vi.mocked(getStockClosingReport).mockReset().mockResolvedValue([allWarehouseRow])
+  vi.mocked(getStockMovements).mockReset().mockResolvedValue({
+    results: [], count: 0, next: null, previous: null,
+  })
+  vi.mocked(useWarehouses).mockReturnValue({ data: mockWarehouses } as ReturnType<typeof useWarehouses>)
 })
 
-it('renders variant name (Blue / M)', () => {
-  vi.mocked(useStockClosingReport).mockReturnValue(hookResult(mockStockData))
-  vi.mocked(useWarehouses).mockReturnValue(hookResult(mockWarehouses))
-  renderPage()
-  expect(screen.getByText('Blue / M')).toBeInTheDocument()
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
-it('computes beginning correctly (0 = balance_before of first movement)', () => {
-  vi.mocked(useStockClosingReport).mockReturnValue(hookResult(mockStockData))
-  vi.mocked(useWarehouses).mockReturnValue(hookResult(mockWarehouses))
+it('shows the reported opening and closing quantities for All Warehouses', async () => {
   renderPage()
-  const cells = screen.getAllByRole('cell')
-  const beginningCell = cells[1]
-  expect(beginningCell).toHaveTextContent('0')
+
+  const row = await screen.findByRole('row', { name: /Blue \/ M/ })
+  expect(within(row).getAllByRole('cell').map(cell => cell.textContent)).toEqual([
+    'Blue / M', '40', '+10', '-3', '-2', '45',
+  ])
+  expect(getStockMovements).not.toHaveBeenCalled()
 })
 
-it('computes in_qty correctly (10 = abs(INBOUND quantity))', () => {
-  vi.mocked(useStockClosingReport).mockReturnValue(hookResult(mockStockData))
-  vi.mocked(useWarehouses).mockReturnValue(hookResult(mockWarehouses))
+it('requests the selected month and warehouse and displays its report', async () => {
+  vi.mocked(getStockClosingReport).mockImplementation(async (_month, warehouse) =>
+    warehouse === 'w2'
+      ? [{ ...allWarehouseRow, variant_name: 'Red / L', beginning_qty: 0, after_qty: 5 }]
+      : [allWarehouseRow],
+  )
   renderPage()
-  const cells = screen.getAllByRole('cell')
-  const inCell = cells[2]
-  expect(inCell).toHaveTextContent('+10')
+  await screen.findByText('Blue / M')
+
+  fireEvent.change(screen.getByLabelText('Report month'), { target: { value: '2026-05' } })
+  await userEvent.click(screen.getByRole('combobox'))
+  await userEvent.click(await screen.findByRole('option', { name: 'Warehouse B' }))
+
+  const row = await screen.findByRole('row', { name: /Red \/ L/ })
+  expect(getStockClosingReport).toHaveBeenLastCalledWith('2026-05', 'w2')
+  expect(within(row).getAllByRole('cell').map(cell => cell.textContent)).toEqual([
+    'Red / L', '0', '+10', '-3', '-2', '5',
+  ])
 })
 
-it('computes out_qty correctly (3 = abs(OUTBOUND quantity))', () => {
-  vi.mocked(useStockClosingReport).mockReturnValue(hookResult(mockStockData))
-  vi.mocked(useWarehouses).mockReturnValue(hookResult(mockWarehouses))
+it('offers retry and disables export until the report loads successfully', async () => {
+  vi.mocked(getStockClosingReport).mockRejectedValueOnce({ status: 500, message: 'Could not load stock closing.' })
   renderPage()
-  const cells = screen.getAllByRole('cell')
-  const outCell = cells[3]
-  expect(outCell).toHaveTextContent('-3')
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load stock closing.')
+  expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled()
+  await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(await screen.findByText('Blue / M')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Export CSV' })).toBeEnabled()
 })
 
-it('computes after correctly (7 = balance_after of last movement)', () => {
-  vi.mocked(useStockClosingReport).mockReturnValue(hookResult(mockStockData))
-  vi.mocked(useWarehouses).mockReturnValue(hookResult(mockWarehouses))
+it('disables export when the report has no rows', async () => {
+  vi.mocked(getStockClosingReport).mockResolvedValueOnce([])
   renderPage()
-  const cells = screen.getAllByRole('cell')
-  const afterCell = cells[5]
-  expect(afterCell).toHaveTextContent('7')
+
+  expect(await screen.findByText(/No stock movements for/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled()
+})
+
+it('exports the actual SKU, literal name, and the reported opening and closing quantities', async () => {
+  vi.mocked(getStockClosingReport).mockResolvedValueOnce([
+    { ...allWarehouseRow, sku_variant_code: '=SKU-123', variant_name: '+Blue, "M"' },
+  ])
+  const createObjectURL = vi.fn<(blob: Blob) => string>(() => 'blob:stock-closing')
+  vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL: vi.fn() }))
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+
+  renderPage()
+  await screen.findByText('+Blue, "M"')
+  await userEvent.click(screen.getByRole('button', { name: 'Export CSV' }))
+
+  const csv = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(reader.error)
+    reader.readAsText(createObjectURL.mock.calls[0][0])
+  })
+  expect(csv).toContain(`"'=SKU-123","'+Blue, ""M""",40,10,3,-2,45`)
 })

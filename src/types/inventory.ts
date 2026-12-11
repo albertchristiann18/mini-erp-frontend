@@ -118,6 +118,17 @@ export interface StockMovement {
   cdate: string
 }
 
+export interface StockClosingRow {
+  variant_id: string
+  sku_variant_code: string
+  variant_name: string
+  beginning_qty: number
+  in_qty: number
+  out_qty: number
+  adj_qty: number
+  after_qty: number
+}
+
 export interface PaginatedResponse<T> {
   count: number
   next: string | null

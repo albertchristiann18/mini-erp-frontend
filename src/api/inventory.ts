@@ -1,5 +1,5 @@
 import { http } from '../lib/http'
-import type { AvgSalesResult, Product, ProductVariant, ProductVariantStock, Warehouse, StockMovement, Category, PaginatedResponse, InventorySummaryResponse, Supplier, ProductSupplier, CompanyMarketplace, BusinessEntity, ProductBusinessEntity } from '../types/inventory'
+import type { AvgSalesResult, Product, ProductVariant, ProductVariantStock, Warehouse, StockMovement, StockClosingRow, Category, PaginatedResponse, InventorySummaryResponse, Supplier, ProductSupplier, CompanyMarketplace, BusinessEntity, ProductBusinessEntity } from '../types/inventory'
 
 export const getCategories = (params?: Record<string, string | number>): Promise<PaginatedResponse<Category>> =>
   http.get<PaginatedResponse<Category>>('/category/', { params })
@@ -54,6 +54,11 @@ export const deleteWarehouse = (id: string): Promise<unknown> =>
 
 export const getStockMovements = (params?: Record<string, string | number>): Promise<PaginatedResponse<StockMovement>> =>
   http.get<PaginatedResponse<StockMovement>>('/stock-movements/', { params })
+
+export const getStockClosingReport = (month: string, warehouseId: string): Promise<StockClosingRow[]> =>
+  http.get<StockClosingRow[]>('/stock-movements/closing/', {
+    params: warehouseId ? { month, warehouse: warehouseId } : { month },
+  })
 
 export const getMasterCategories = (): Promise<Array<{key: string; label: string; shopee_id: number; tiktok_id: string}>> =>
   http.get<Array<{key: string; label: string; shopee_id: number; tiktok_id: string}>>('/master-categories/')

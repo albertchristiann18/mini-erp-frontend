@@ -1,10 +1,10 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import type { ApiError } from '../../../lib/errors'
 import {
-  getProductVariantStocks, getStockMovements, bulkUpdateInventory, adjustStock, getAvgSales, getInventorySummary,
+  getProductVariantStocks, getStockMovements, getStockClosingReport, bulkUpdateInventory, adjustStock, getAvgSales, getInventorySummary,
 } from '../../../api/inventory'
 import type { BulkUpdateResult } from '../../../api/inventory'
-import type { InventorySummaryResponse } from '../../../types/inventory'
+import type { InventorySummaryResponse, StockClosingRow } from '../../../types/inventory'
 import {
   productVariantStockKeys, stockMovementKeys, warehouseKeys, inventorySummaryKeys, avgSalesKeys,
 } from '../../../lib/inventoryKeys'
@@ -40,27 +40,13 @@ export const useStockMovements = (params: Record<string, string | number> = {}) 
     staleTime: STALE_VOLATILE,
   })
 
-export const useStockClosingReport = (month: string, warehouseId: string) => {
-  const [year, mon] = month.split('-')
-  const monthStart = `${year}-${mon}-01`
-  const lastDay = new Date(parseInt(year), parseInt(mon), 0).getDate()
-  const monthEnd = `${year}-${mon}-${String(lastDay).padStart(2, '0')}`
-
-  return useQuery({
+export const useStockClosingReport = (month: string, warehouseId: string) =>
+  useQuery<StockClosingRow[], ApiError>({
     queryKey: stockMovementKeys.list({ month, warehouseId }),
-    queryFn: () => {
-      const params: Record<string, string | number> = {
-        page_size: 1000,
-        cdate_after: monthStart,
-        cdate_before: monthEnd,
-      }
-      if (warehouseId) params.warehouse = warehouseId
-      return getStockMovements(params)
-    },
+    queryFn: () => getStockClosingReport(month, warehouseId),
     enabled: !!month,
     staleTime: STALE_VOLATILE,
   })
-}
 
 // ─── Bulk Ops ─────────────────────────────────────────────────────────────────
 
