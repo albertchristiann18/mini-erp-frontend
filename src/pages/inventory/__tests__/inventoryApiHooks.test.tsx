@@ -112,12 +112,18 @@ describe('inventory API hooks', () => {
   })
 
   it.each([
-    { warehouse: 'warehouse-1', expectedWarehouse: 'warehouse-1' },
-    { warehouse: '', expectedWarehouse: null },
-  ])('loads February stock balances for warehouse filter "$warehouse"', async ({ warehouse, expectedWarehouse }) => {
+    { scope: 'for the selected warehouse', warehouse: 'warehouse-1', expectedWarehouse: 'warehouse-1' },
+    { scope: 'without a warehouse filter', warehouse: '', expectedWarehouse: null },
+  ])('loads stock closing rows for the selected month $scope', async ({ warehouse, expectedWarehouse }) => {
     const rows: StockClosingRow[] = [{
-      variant_id: 'variant-1', sku_variant_code: 'SKU-1', variant_name: 'Blue / M',
-      beginning_qty: 40, in_qty: 10, out_qty: 3, adj_qty: -2, after_qty: 45,
+      variant_id: 'variant-1',
+      sku_variant_code: 'SHIRT-RED',
+      variant_name: 'Red shirt',
+      beginning_qty: 7,
+      in_qty: 3,
+      out_qty: 2,
+      adj_qty: -1,
+      after_qty: 7,
     }]
     let searchParams: URLSearchParams | undefined
     server.use(http.get(`${apiBaseUrl}/stock-movements/closing/`, ({ request }) => {
