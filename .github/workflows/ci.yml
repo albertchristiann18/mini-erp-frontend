@@ -23,7 +23,7 @@ jobs:
       - run: npm ci
       # shortcut: allow the existing 83 findings, lower the limit as they are resolved.
       - run: npm run knip -- --max-issues 83
-      - run: npm run test
+      - run: npm run test:coverage
       - run: npm run type-check
       - run: npm run lint
 
