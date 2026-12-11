@@ -1,28 +1,22 @@
-import { useState, useMemo } from 'react'
+import { useState } from 'react'
 import { Download } from 'lucide-react'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
 import { useStockClosingReport, useWarehouses } from '../../hooks/api/inventory'
-import { Loading } from '../../components/ui/queryPrimitives'
-import type { StockMovement } from '../../types/inventory'
+import { ErrorState, Loading } from '../../components/ui/queryPrimitives'
+import type { StockClosingRow } from '../../types/inventory'
 
-interface ClosingRow {
-  variant_id: string
-  sku_variant_code: string
-  variant_name: string
-  beginning_qty: number
-  in_qty: number
-  out_qty: number
-  adj_qty: number
-  after_qty: number
+function csvTextCell(value: string): string {
+  const literal = /^(?:[\t\r\n]|\s*[=+@＝＋＠－-])/.test(value) ? `'${value}` : value
+  return `"${literal.replaceAll('"', '""')}"`
 }
 
-function exportCsv(rows: ClosingRow[], month: string): void {
+function exportCsv(rows: StockClosingRow[], month: string): void {
   const header = "SKU Variant,Variant Name,Beginning,In,Out,Adjustment,After"
   const lines = rows.map(r =>
-    [r.sku_variant_code, r.variant_name, r.beginning_qty, r.in_qty, r.out_qty, r.adj_qty, r.after_qty].join(",")
+    [csvTextCell(r.sku_variant_code), csvTextCell(r.variant_name), r.beginning_qty, r.in_qty, r.out_qty, r.adj_qty, r.after_qty].join(",")
   )
   const csv = [header, ...lines].join("\n")
   const blob = new Blob([csv], { type: "text/csv" })
@@ -46,52 +40,8 @@ export default function StockClosingPage() {
   const { data: warehousesData } = useWarehouses()
   const warehouses = warehousesData?.results ?? []
 
-  const { data, isLoading } = useStockClosingReport(month, warehouseId !== "all" ? warehouseId : "")
-
-  const rows: ClosingRow[] = useMemo(() => {
-    const movements = data?.results ?? []
-    const map = new Map<string, StockMovement[]>()
-    movements.forEach(m => {
-      const existing = map.get(m.product_variant) ?? []
-      existing.push(m)
-      map.set(m.product_variant, existing)
-    })
-
-    const result: ClosingRow[] = []
-    map.forEach((mvs, variantId) => {
-      const sorted = [...mvs].sort((a, b) => a.cdate.localeCompare(b.cdate))
-
-      const beginning_qty = sorted[0].balance_before
-      const after_qty = sorted[sorted.length - 1].balance_after
-
-      let in_qty = 0
-      let out_qty = 0
-      let adj_qty = 0
-
-      sorted.forEach(m => {
-        if (m.movement_type === "PURCHASE" || m.movement_type === "INBOUND") {
-          in_qty += Math.abs(m.quantity)
-        } else if (m.movement_type === "OUTBOUND") {
-          out_qty += Math.abs(m.quantity)
-        } else {
-          adj_qty += m.quantity
-        }
-      })
-
-      result.push({
-        variant_id: variantId,
-        sku_variant_code: sorted[0].product_variant_name ?? variantId,
-        variant_name: sorted[0].product_variant_name,
-        beginning_qty,
-        in_qty,
-        out_qty,
-        adj_qty,
-        after_qty,
-      })
-    })
-
-    return result.sort((a, b) => a.variant_name.localeCompare(b.variant_name))
-  }, [data])
+  const { data, isLoading, isFetching, error, refetch } = useStockClosingReport(month, warehouseId !== "all" ? warehouseId : "")
+  const rows = data ?? []
 
   return (
     <div className="space-y-6">
@@ -100,6 +50,7 @@ export default function StockClosingPage() {
         <div className="flex items-center gap-2">
           <Input
             type="month"
+            aria-label="Report month"
             value={month}
             onChange={e => setMonth(e.target.value)}
             className="w-40 text-sm"
@@ -119,7 +70,7 @@ export default function StockClosingPage() {
             variant="outline"
             size="sm"
             onClick={() => exportCsv(rows, month)}
-            disabled={rows.length === 0}
+            disabled={isFetching || !!error || rows.length === 0}
           >
             <Download className="h-4 w-4 mr-1" />
             Export CSV
@@ -127,10 +78,12 @@ export default function StockClosingPage() {
         </div>
       </div>
 
-      <div className="text-sm text-muted-foreground">
-        {rows.length} variants with movements in {month}
-        {warehouseId !== "all" ? ` · ${warehouses.find(w => w.id === warehouseId)?.name ?? ""}` : ""}
-      </div>
+      {!isLoading && !error && (
+        <div className="text-sm text-muted-foreground">
+          {rows.length} variants with movements in {month}
+          {warehouseId !== "all" ? ` · ${warehouses.find(w => w.id === warehouseId)?.name ?? ""}` : ""}
+        </div>
+      )}
 
       <div className="rounded-lg border bg-card">
         <Table>
@@ -149,6 +102,12 @@ export default function StockClosingPage() {
               <TableRow>
                 <TableCell colSpan={6}>
                   <Loading />
+                </TableCell>
+              </TableRow>
+            ) : error ? (
+              <TableRow>
+                <TableCell colSpan={6}>
+                  <ErrorState error={error} onRetry={refetch} />
                 </TableCell>
               </TableRow>
             ) : rows.length === 0 ? (
