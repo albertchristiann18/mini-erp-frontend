@@ -6,6 +6,7 @@ import { useProducts } from '../../../hooks/api/inventory/products'
 import { useAvgSales, useStockClosingReport } from '../../../hooks/api/inventory/stock'
 import { apiBaseUrl, createQueryWrapper, registerApiServer } from '../../../test/apiHookTestUtils'
 import { server } from '../../../test/mswServer'
+import type { StockClosingRow } from '../../../types/inventory'
 
 registerApiServer()
 
@@ -111,21 +112,28 @@ describe('inventory API hooks', () => {
   })
 
   it.each([
-    { warehouse: 'warehouse-1', expectedWarehouse: 'warehouse-1' },
-    { warehouse: '', expectedWarehouse: null },
-  ])('loads every day in leap-year February for warehouse filter "$warehouse"', async ({ warehouse, expectedWarehouse }) => {
-    const movement = { id: 'movement-1', qty: 3 }
+    { scope: 'for the selected warehouse', warehouse: 'warehouse-1', expectedWarehouse: 'warehouse-1' },
+    { scope: 'without a warehouse filter', warehouse: '', expectedWarehouse: null },
+  ])('loads stock closing rows for the selected month $scope', async ({ warehouse, expectedWarehouse }) => {
+    const rows: StockClosingRow[] = [{
+      variant_id: 'variant-1',
+      sku_variant_code: 'SHIRT-RED',
+      variant_name: 'Red shirt',
+      beginning_qty: 7,
+      in_qty: 3,
+      out_qty: 2,
+      adj_qty: -1,
+      after_qty: 7,
+    }]
     let searchParams: URLSearchParams | undefined
-    server.use(http.get(`${apiBaseUrl}/stock-movements/`, ({ request }) => {
+    server.use(http.get(`${apiBaseUrl}/stock-movements/closing/`, ({ request }) => {
       searchParams = new URL(request.url).searchParams
-      return HttpResponse.json({ count: 1, next: null, previous: null, results: [movement] })
+      return HttpResponse.json(rows)
     }))
 
     const { result } = renderHook(() => useStockClosingReport('2024-02', warehouse), { wrapper: createQueryWrapper() })
-    await waitFor(() => expect(result.current.data?.results).toEqual([movement]))
-    expect(searchParams?.get('cdate_after')).toBe('2024-02-01')
-    expect(searchParams?.get('cdate_before')).toBe('2024-02-29')
-    expect(searchParams?.get('page_size')).toBe('1000')
+    await waitFor(() => expect(result.current.data).toEqual(rows))
+    expect(searchParams?.get('month')).toBe('2024-02')
     expect(searchParams?.get('warehouse')).toBe(expectedWarehouse)
   })
 
