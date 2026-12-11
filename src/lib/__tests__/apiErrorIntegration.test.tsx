@@ -9,39 +9,19 @@
  * The key invariant proven here: `normalizeError` is NOT called by hand in the test;
  * the production interceptor in api/client.ts does the transformation. Catching an
  * ApiError (status + message, no axios internals) confirms the interceptor ran.
- *
- * Setup notes:
- *  - jsdom's `localStorage.getItem` is not a proper function due to a vitest/jsdom
- *    initialisation quirk (`--localstorage-file` path not set), so we stub it before
- *    importing the client to prevent the client's request interceptor from throwing.
- *  - In jsdom, axios prefers the XHR adapter, but MSW's node server patches
- *    `http.ClientRequest`, not jsdom's XHR. We force `adapter: 'http'` on the client
- *    so requests go through Node.js's http module, which MSW intercepts.
- *  Both of the above are test-environment shims, not production-code changes.
  */
 
-// Stub localStorage before the client module initialises (module-level side-effect).
-// The real localStorage works in a browser; jsdom's version has a known init issue in
-// some vitest versions that causes `getItem` to be non-callable.
-Object.defineProperty(globalThis, 'localStorage', {
-  value: {
-    getItem: () => null,
-    setItem: () => undefined,
-    removeItem: () => undefined,
-    clear: () => undefined,
-  },
-  writable: true,
-  configurable: true,
-})
-
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import { describe, it, expect, beforeAll, afterEach, afterAll, vi } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { http, HttpResponse } from 'msw'
-import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
+import { createQueryWrapper, registerApiServer } from '../../test/apiHookTestUtils'
 import { server } from '../../test/mswServer'
 import { ErrorState } from '../../components/ui/queryPrimitives'
 import client from '../../api/client'
 import type { ApiError } from '../errors'
+
+registerApiServer('warn')
 
 /**
  * Component that drives a real `client.get()` inside a useQuery queryFn.
@@ -76,24 +56,6 @@ function RealClientFetcher({
   return <div>Data loaded</div>
 }
 
-function withQueryClient(ui: React.ReactNode) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return <QueryClientProvider client={qc}>{ui}</QueryClientProvider>
-}
-
-// Force Node.js http adapter so MSW's ClientRequest interceptor patches the request.
-// Reset to the original adapter array after the suite completes.
-const savedAdapter = (client.defaults as { adapter: unknown }).adapter
-beforeAll(() => {
-  ;(client.defaults as { adapter: unknown }).adapter = 'http'
-  server.listen({ onUnhandledRequest: 'warn' })
-})
-afterEach(() => server.resetHandlers())
-afterAll(() => {
-  ;(client.defaults as { adapter: unknown }).adapter = savedAdapter
-  server.close()
-})
-
 describe('DRF error → real axios interceptor → ApiError → ErrorState', () => {
   /**
    * The single required MSW integration test.
@@ -121,7 +83,12 @@ describe('DRF error → real axios interceptor → ApiError → ErrorState', () 
       ),
     )
 
-    render(withQueryClient(<RealClientFetcher url="/api/resource/" onRetryClick={onRetryClick} />))
+    const QueryWrapper = createQueryWrapper()
+    render(
+      <QueryWrapper>
+        <RealClientFetcher url="/api/resource/" onRetryClick={onRetryClick} />
+      </QueryWrapper>,
+    )
 
     // The interceptor runs normalizeError({ detail }) → ApiError.message = DRF_MESSAGE.
     // ErrorState renders error.message as text — seeing it here proves the interceptor ran.
