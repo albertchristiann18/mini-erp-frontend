@@ -132,7 +132,12 @@ it('shows the setup prompt when an entity has no opening balances', async () => 
   server.use(http.get(`${apiBaseUrl}/finance/recap/`, () => HttpResponse.json(emptyListing)))
   renderPage('?scope=entity:e1&period=2026-02')
 
-  expect(await screen.findByText('Set up openings')).toBeInTheDocument()
+  const prompt = await screen.findByRole('link', { name: 'Set up openings' })
+  const { pathname, searchParams } = new URL(prompt.getAttribute('href') ?? '', 'https://frontend.example.test')
+  expect(pathname).toBe('/finance/openings')
+  expect(searchParams.get('entity')).toBe('e1')
+  expect(searchParams.get('scope')).toBe('entity:e1')
+  expect(searchParams.get('period')).toBe('2026-02')
   expect(screen.queryByRole('button', { name: 'Add transaction' })).toBeNull()
 })
 

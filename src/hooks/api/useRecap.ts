@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   createFinanceSubcategory, createRecap, getFinanceCashAccounts, getFinanceCutoff,
-  getFinanceOpenings, getFinanceScopeOptions, getFinanceSubcategories, getRecap, updateRecap,
+  getFinanceOpenings, getFinanceScopeOptions, getFinanceSubcategories, getRecap, saveFinanceOpenings, updateRecap,
 } from '../../api/finance'
 import { useAuth } from '../../contexts/AuthContext'
 import type { ApiError } from '../../lib/errors'
@@ -10,8 +10,8 @@ import {
   financeSubcategoryKeys, recapKeys,
 } from '../../lib/financeKeys'
 import type {
-  FinanceCashAccount, FinanceCutoff, FinanceScopeOptions, FinanceSubcategory, RecapFilters,
-  RecapListing, RecapWrite,
+  FinanceCashAccount, FinanceCutoff, FinanceOpenings, FinanceOpeningsWrite, FinanceScopeOptions,
+  FinanceSubcategory, RecapFilters, RecapListing, RecapWrite,
 } from '../../types/finance'
 
 export const useFinanceScopeOptions = () => {
@@ -63,10 +63,24 @@ export const useFinanceSubcategories = () => {
 
 export const useFinanceOpenings = (entity: string) => {
   const company = useAuth().user?.company_id
-  return useQuery<{ has_openings: boolean }, ApiError>({
+  return useQuery<FinanceOpenings, ApiError>({
     queryKey: financeOpeningKeys.detail(`${company}:${entity}`),
     queryFn: () => getFinanceOpenings(entity),
     enabled: !!company && !!entity,
+  })
+}
+
+export const useSaveFinanceOpenings = () => {
+  const company = useAuth().user?.company_id
+  const qc = useQueryClient()
+  return useMutation<FinanceOpenings, ApiError, FinanceOpeningsWrite>({
+    mutationFn: saveFinanceOpenings,
+    onSuccess: async (data, { entity }) => {
+      const queryKey = financeOpeningKeys.detail(`${company}:${entity}`)
+      await qc.cancelQueries({ queryKey, exact: true })
+      qc.setQueryData(queryKey, data)
+      return qc.invalidateQueries({ queryKey: recapKeys.lists() })
+    },
   })
 }
 

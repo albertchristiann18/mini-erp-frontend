@@ -1,24 +1,11 @@
 import { useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useFinanceCutoff, useFinanceScopeOptions } from '../api/useRecap'
-import type { FinanceCutoff, FinanceScope, RecapFilters } from '../../types/finance'
+import type { FinanceScope, RecapFilters } from '../../types/finance'
+import { currentPeriod, shiftPeriod } from './financePeriod'
 
 const month = /^\d{4}-(0[1-9]|1[0-2])$/
 const scopePattern = /^(company|(entity|brand):[^:]+)$/
-
-function shiftPeriod(period: string, offset: number): string {
-  const date = new Date(`${period}-01T00:00:00Z`)
-  date.setUTCMonth(date.getUTCMonth() + offset)
-  return date.toISOString().slice(0, 7)
-}
-
-function currentPeriod(cutoff: FinanceCutoff): string {
-  const jakartaNow = new Date(Date.now() + 7 * 60 * 60 * 1000)
-  const [date, time] = jakartaNow.toISOString().split('T')
-  const pastCutoff = jakartaNow.getUTCDate() > cutoff.cutoff_day
-    || (jakartaNow.getUTCDate() === cutoff.cutoff_day && time > `${cutoff.cutoff_time.slice(0, 8)}.000Z`)
-  return pastCutoff ? shiftPeriod(date.slice(0, 7), 1) : date.slice(0, 7)
-}
 
 export function useRecapFilters() {
   const [search, setSearch] = useSearchParams()

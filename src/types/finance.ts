@@ -124,6 +124,29 @@ export interface FinanceCutoff {
   cutoff_time: string
 }
 
+export interface FinanceOpenings {
+  entity: string
+  has_openings: boolean
+  period: string | null
+  accounts: { account: string; amount: `${number}` }[]
+  lines: {
+    sales_receivable: `${number}` | null
+    upcoming_inventory: `${number}` | null
+    equipment: `${number}` | null
+    loans_given: `${number}` | null
+    other_receivable: `${number}` | null
+    other_payable: `${number}` | null
+    retained_earnings: `${number}` | null
+    loans: { who: string; amount: `${number}` }[] | null
+    capital: { who: string; amount: `${number}` }[] | null
+  }
+}
+
+export type FinanceOpeningsWrite = { entity: string; period: string } & (
+  | { fresh_start: true }
+  | { file: File; cash_account?: string }
+)
+
 export interface RecapFilters {
   scope: FinanceScope
   period: string

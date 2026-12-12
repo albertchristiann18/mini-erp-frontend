@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Pagination } from '../../components/Pagination'
 import { Button } from '../../components/ui/button'
 import { Empty, ErrorState, Loading, QueryState } from '../../components/ui/queryPrimitives'
@@ -13,6 +14,7 @@ import { RecapTable } from './RecapTable'
 
 export default function RecapPage() {
   const { filters, updateFilter, scopes, cutoff, ready } = useRecapFilters()
+  const [search] = useSearchParams()
   const { user } = useAuth()
   const [editor, setEditor] = useState<{ context: string; row?: RecapRow }>()
   const entity = filters.scope.startsWith('entity:') ? filters.scope.slice(7) : ''
@@ -28,6 +30,9 @@ export default function RecapPage() {
   const referenceError = referenceQueries.find(query => query.isError)
   const isLoading = referenceQueries.some(query => query.isLoading)
   const needsOpenings = openings.data?.has_openings === false || recap.error?.status === 409
+  const setupEntity = entity || accounts.find(account => account.id === filters.account)?.business_entity_id
+  const setupSearch = new URLSearchParams(search)
+  if (setupEntity) setupSearch.set('entity', setupEntity)
   const scopeOptions = scopes.data
   const context = `${filters.scope}:${filters.period}`
   const canWrite = (user?.role === 'admin' || user?.role === 'finance') && openings.data?.has_openings
@@ -61,7 +66,17 @@ export default function RecapPage() {
             subcategories={subcategories.data ?? []}
             onChange={updateFilter}
           />
-          {needsOpenings ? <Empty message="Set up openings" /> : (
+          {needsOpenings ? (
+            <div className="grid justify-items-center gap-2 py-12">
+              {setupEntity ? (
+                <Button asChild variant="outline">
+                  <Link to={{ pathname: '/finance/openings', search: setupSearch.toString() }}>
+                    Set up openings
+                  </Link>
+                </Button>
+              ) : <Empty message="Select a business entity to set up openings." />}
+            </div>
+          ) : (
             <QueryState query={recap}>
               {listing => (
                 <>

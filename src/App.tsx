@@ -34,6 +34,7 @@ const AccountsPayablePage = lazy(() => import('./pages/finance/AccountsPayablePa
 const AccountsReceivablePage = lazy(() => import('./pages/finance/AccountsReceivablePage'))
 const ReportsPage = lazy(() => import('./pages/finance/ReportsPage'))
 const RecapPage = lazy(() => import('./pages/finance/RecapPage'))
+const OpeningsSetupPage = lazy(() => import('./pages/finance/OpeningsSetupPage'))
 const MarketplaceSettingsPage = lazy(() => import('./pages/marketplace/MarketplaceSettingsPage'))
 const ShopeeSettingsPage = lazy(() => import('./pages/marketplace/shopee/ShopeeSettingsPage'))
 const ShopeeWebhookLogPage = lazy(() => import('./pages/marketplace/shopee/ShopeeWebhookLogPage'))
@@ -112,6 +113,7 @@ export default function App() {
                     <Route path="reports" element={<Suspense fallback={<Loading />}><ReportsPage /></Suspense>} />
                     <Route path="cash-transactions" element={<LegacyCashTransactionsRedirect />} />
                     <Route path="recap" element={<Suspense fallback={<Loading />}><RecapPage /></Suspense>} />
+                    <Route path="openings" element={<Suspense fallback={<Loading />}><OpeningsSetupPage /></Suspense>} />
                   </Route>
                   <Route path="marketplace">
                     <Route path="settings" element={<Suspense fallback={<Loading />}><MarketplaceSettingsPage /></Suspense>} />
