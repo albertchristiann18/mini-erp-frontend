@@ -3,7 +3,7 @@ import type {
   AccountsPayable, AccountsReceivable, Expense, ExpenseCategory,
   DashboardKPIs, IncomeStatement, BalanceSheet, CashFlow, ExpenseSummary,
   FinanceCutoff, FinanceScopeOptions, RecapFilters, RecapListing,
-  FinanceCashAccount, FinanceSubcategory, RecapRow, RecapWrite,
+  FinanceCashAccount, FinanceOpenings, FinanceOpeningsWrite, FinanceSubcategory, RecapRow, RecapWrite,
 } from '../types/finance'
 import type { PaginatedResponse } from '../types/inventory'
 
@@ -71,7 +71,19 @@ export const getFinanceSubcategories = () =>
   listFinanceOptions<FinanceSubcategory>('/finance/subcategories/')
 
 export const getFinanceOpenings = (entity: string) =>
-  http.get<{ has_openings: boolean }>('/finance/openings/', { params: { entity } })
+  http.get<FinanceOpenings>('/finance/openings/', { params: { entity } })
+
+export const saveFinanceOpenings = (data: FinanceOpeningsWrite) => {
+  if ('fresh_start' in data) return http.post<FinanceOpenings>('/finance/openings/', data)
+  const form = new FormData()
+  form.append('entity', data.entity)
+  form.append('period', data.period)
+  form.append('file', data.file)
+  if (data.cash_account) form.append('cash_account', data.cash_account)
+  return http.post<FinanceOpenings>('/finance/openings/upload/', form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
+}
 
 export const createRecap = (payload: RecapWrite) => http.post<RecapRow>('/finance/recap/', payload)
 

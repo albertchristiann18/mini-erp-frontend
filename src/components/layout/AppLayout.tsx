@@ -20,6 +20,7 @@ const titleMap: Record<string, string> = {
   '/finance/receivable': 'Accounts Receivable',
   '/finance/reports': 'Financial Reports',
   '/finance/recap': 'Recap Transactions',
+  '/finance/openings': 'Opening Balances',
 }
 
 export function AppLayout() {

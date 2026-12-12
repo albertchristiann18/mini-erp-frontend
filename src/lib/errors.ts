@@ -18,7 +18,7 @@ export interface ApiError {
  *
  * DRF shapes handled:
  *   - { detail: string }            → message = detail
- *   - { field: [msgs] }             → fieldErrors + "Validation failed." message
+ *   - { field: [msgs] | string }    → fieldErrors + "Validation failed." message
  *   - { non_field_errors: [msgs] }  → message = first error
  *   - network/timeout (no response) → status 0, friendly message
  */
@@ -64,12 +64,15 @@ export function normalizeError(error: unknown): ApiError {
     return { status, message: String(body.non_field_errors[0]) }
   }
 
-  // Field-dict: { field: string[] }
+  // Field-dict: { field: string[] | string }
   const fieldErrors: Record<string, string> = {}
   let hasFieldErrors = false
   for (const [key, val] of Object.entries(body)) {
     if (Array.isArray(val) && val.length > 0) {
       fieldErrors[key] = String(val[0])
+      hasFieldErrors = true
+    } else if (key !== 'code' && typeof val === 'string' && val) {
+      fieldErrors[key] = val
       hasFieldErrors = true
     }
   }
