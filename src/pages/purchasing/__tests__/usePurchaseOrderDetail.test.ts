@@ -24,6 +24,11 @@ function wrapper({ children }: { children: React.ReactNode }) {
 }
 
 const emptyStockMap = new Map<string, ReplenishmentItem>()
+const draftItem = {
+  product_variant_id: 'variant-2', product_variant_label: 'Blue shirt', product_id: 'product-1',
+  product_name: 'Shirt', product_supplier_link: null, product_photo_url: null,
+  ordered_qty: '3', unit_price_foreign: '25.50', discounted_unit_price_foreign: '20.25',
+}
 
 function makeBasePo(overrides: Partial<PurchaseOrder> = {}): PurchaseOrder {
   return {
@@ -173,6 +178,113 @@ describe('handleSave', () => {
     act(() => { result.current.enterEditMode() })
     await act(async () => { await result.current.handleSave() })
     expect(result.current.validationErrors).toContain('Exchange Rate: Invalid value.')
+  })
+
+  it('requires a price for a replacement item and saves it without a disabled discount', async () => {
+    const item = {
+      id: 'old-line', variant_id: 'variant-1', product_variant_name: 'Red shirt',
+      product_id: 'product-1', product_name: 'Shirt', product_supplier_link: null, product_photo_url: null,
+      ordered_qty: 2, received_qty: null, unit_price_foreign: '22', unit_price_base: null,
+      discounted_unit_price_foreign: '18', discounted_unit_price_base: null,
+      total_price_foreign: null, total_price_base: null, discounted_total_price_foreign: null,
+      discounted_total_price_base: null, remarks: '', avg_sales: null, avg_sales_7d: null,
+      stock_on_hand: 0, incoming_qty: 0, variant_values: {}, last_currency: null,
+      last_unit_price_foreign: null, last_discounted_unit_price_foreign: null, shipping_per_unit_idr: null,
+      delivery_per_unit_idr: null, commission_per_unit_idr: null, cogs_per_unit_idr: null,
+      product_has_dimensions: null, product_dim1_key: null, sku_variant_code: undefined,
+    }
+    const po = makeBasePo({
+      order_details: [
+        item,
+        { ...item, id: 'kept-line', variant_id: 'variant-3', product_variant_name: 'White shirt' },
+      ],
+      editable_fields: { header: ['note'], order_detail: ['unit_price_foreign', 'discounted_unit_price_foreign'] },
+    })
+    const { result, updateMutateAsync } = renderDetailHook(po)
+    act(() => {
+      result.current.enterEditMode()
+      result.current.deleteExistingItem('old-line')
+      result.current.handleAddItemFromModal([{ ...draftItem, unit_price_foreign: '' }])
+    })
+    await act(async () => result.current.handleSave())
+    expect(result.current.validationErrors).toEqual(['Every new order item needs a unit price'])
+    expect(updateMutateAsync).not.toHaveBeenCalled()
+    expect(result.current.usedVariantIds).not.toContain('variant-1')
+    expect(result.current.usedVariantIds).toContain('variant-2')
+
+    act(() => result.current.updateNewItem(result.current.newItems[0]._tempId, 'unit_price_foreign', '25.50'))
+    await act(async () => result.current.handleSave())
+    expect(updateMutateAsync).toHaveBeenCalledWith({
+      id: 'po-1',
+      data: {
+        has_discount: false,
+        order_details: [
+          { id: 'kept-line', unit_price_foreign: '22' },
+          { product_variant_id: 'variant-2', ordered_qty: 3, unit_price_foreign: 25.5 },
+        ],
+      },
+    })
+    expect(result.current.editMode).toBe(false)
+  })
+
+  it('keeps unsaved edits when the connection fails', async () => {
+    const { result, updateMutateAsync } = renderDetailHook(makeBasePo())
+    updateMutateAsync.mockRejectedValueOnce({ status: 0, message: 'Network unavailable' })
+    act(() => {
+      result.current.enterEditMode()
+      result.current.setHeaderField('note', 'Keep my edited note')
+    })
+    await act(async () => result.current.handleSave())
+    expect(toast.error).toHaveBeenCalledWith('Failed to save')
+    expect(result.current.editMode).toBe(true)
+    expect(result.current.headerValues.note).toBe('Keep my edited note')
+  })
+})
+
+describe('creating an order', () => {
+  it('requires a warehouse and at least one item before creating an order', async () => {
+    const { result, createMutateAsync } = renderDetailHook(undefined, true)
+    await act(async () => result.current.handleCreate())
+    expect(result.current.validationErrors).toEqual(['Warehouse is required', 'At least one order item is required'])
+    act(() => {
+      result.current.setHeaderField('warehouse_id', 'warehouse-1')
+      result.current.handleAddItemFromModal([{ ...draftItem, ordered_qty: '' }])
+    })
+    await act(async () => result.current.handleCreate())
+    expect(result.current.validationErrors).toEqual(['Every order item needs an order quantity'])
+    expect(createMutateAsync).not.toHaveBeenCalled()
+  })
+
+  it('saves corrected header and discount values after the server rejects the exchange rate', async () => {
+    const { result, createMutateAsync } = renderDetailHook(undefined, true)
+    createMutateAsync.mockRejectedValueOnce({
+      status: 400, message: 'Validation failed.', fieldErrors: { exchange_rate: 'Must be greater than zero.' },
+    })
+    act(() => {
+      result.current.setHeaderField('warehouse_id', 'warehouse-1')
+      result.current.setHeaderField('supplier_id', 'supplier-1')
+      result.current.setHeaderField('currency', 'USD')
+      result.current.setHeaderField('exchange_rate', '0')
+      result.current.setHeaderField('delivery_fee', '5')
+      result.current.setHeaderField('note', 'Keep boxes upright')
+      result.current.setHasDiscount(true)
+      result.current.handleAddItemFromModal([draftItem])
+    })
+    await act(async () => result.current.handleCreate())
+    expect(toast.error).toHaveBeenCalledWith('Failed to create purchase order')
+    expect(result.current.activeSupplierId).toBe('supplier-1')
+    expect(result.current.headerValues.exchange_rate).toBe('0')
+
+    act(() => result.current.setHeaderField('exchange_rate', '16000'))
+    await act(async () => result.current.handleCreate())
+    expect(createMutateAsync).toHaveBeenLastCalledWith({
+      warehouse_id: 'warehouse-1', supplier_id: 'supplier-1', currency: 'USD', exchange_rate: 16000,
+      delivery_fee: 5, note: 'Keep boxes upright',
+      order_details: [{
+        product_variant_id: 'variant-2', ordered_qty: 3, unit_price_foreign: 25.5, discounted_unit_price_foreign: 20.25,
+      }],
+    })
+    expect(toast.success).toHaveBeenCalledWith('Purchase order created')
   })
 })
 

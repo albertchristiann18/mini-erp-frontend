@@ -5,10 +5,13 @@ import { describe, expect, it, vi } from 'vitest'
 import { AuthContext } from '../../../contexts/AuthContext'
 import {
   useAccountsPayable, useAccountsReceivable, useBalanceSheet, useCashFlow, useCashTransactions,
-  useCreateExpense, useDashboardKPIs, useExpenses, useIncomeStatement, useRecordPayment, useSettleReceivable,
+  useCreateCashTransaction, useCreateExpense, useDashboardKPIs, useDeleteCashTransaction,
+  useDeleteExpense, useExpenseCategories, useExpenses, useIncomeStatement, useRecordPayment,
+  useSettleReceivable, useUpdateCashTransaction, useUpdateExpense,
 } from '../../../hooks/api/useFinance'
 import { apiBaseUrl, createQueryWrapper, registerApiServer } from '../../../test/apiHookTestUtils'
 import { server } from '../../../test/mswServer'
+import type { CashTransactionCreate } from '../../../types/finance'
 
 registerApiServer()
 
@@ -180,5 +183,101 @@ describe('finance API hooks', () => {
     await waitFor(() => expect(result.current.data?.results).toEqual([transaction]))
     expect(params?.get('page_size')).toBe('200')
     expect(params?.get('transaction_type')).toBe('INFLOW')
+  })
+
+  it('refreshes the cash transaction list after recording, correcting and deleting a transaction', async () => {
+    const payload: CashTransactionCreate = {
+      transaction_date: endDate, description: 'Customer deposit', amount: 1600,
+      transaction_type: 'INFLOW', category: 'OTHER_INCOME',
+    }
+    const transaction = { id: 'tx-1', ...payload }
+    const corrected = { ...transaction, amount: 1500 }
+    let transactions: typeof transaction[] = []
+    let created: unknown
+    let updated: unknown
+    server.use(
+      http.get(`${apiBaseUrl}/cash-transactions/`, () => HttpResponse.json({
+        count: transactions.length, next: null, previous: null, results: transactions,
+      })),
+      http.post(`${apiBaseUrl}/cash-transactions/`, async ({ request }) => {
+        created = await request.json()
+        transactions = [transaction]
+        return HttpResponse.json(transaction, { status: 201 })
+      }),
+      http.patch(`${apiBaseUrl}/cash-transactions/tx-1/`, async ({ request }) => {
+        updated = await request.json()
+        transactions = [corrected]
+        return HttpResponse.json(corrected)
+      }),
+      http.delete(`${apiBaseUrl}/cash-transactions/tx-1/`, () => {
+        transactions = []
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+
+    const { result } = renderHook(() => ({
+      list: useCashTransactions({ transaction_type: 'INFLOW' }),
+      create: useCreateCashTransaction(),
+      update: useUpdateCashTransaction(),
+      remove: useDeleteCashTransaction(),
+    }), { wrapper: createQueryWrapper() })
+    await waitFor(() => expect(result.current.list.data?.results).toEqual([]))
+
+    await act(async () => {
+      await expect(result.current.create.mutateAsync(payload)).resolves.toEqual(transaction)
+    })
+    expect(created).toEqual(payload)
+    await waitFor(() => expect(result.current.list.data?.results).toEqual([transaction]))
+
+    await act(async () => {
+      await expect(result.current.update.mutateAsync({ id: 'tx-1', data: { amount: 1500 } })).resolves.toEqual(corrected)
+    })
+    expect(updated).toEqual({ amount: 1500 })
+    await waitFor(() => expect(result.current.list.data?.results).toEqual([corrected]))
+
+    await act(async () => { await result.current.remove.mutateAsync('tx-1') })
+    await waitFor(() => expect(result.current.list.data?.results).toEqual([]))
+  })
+
+  it('loads the expense categories and refreshes expenses after changing and removing an expense', async () => {
+    const category = { id: 'category-1', name: 'Supplies' }
+    const expense = { id: 'expense-1', description: 'Packaging', amount: 350, category: category.id }
+    const corrected = { ...expense, amount: 425 }
+    let expenses = [expense]
+    let updated: unknown
+    server.use(
+      http.get(`${apiBaseUrl}/expense-categories/`, () => HttpResponse.json({
+        count: 1, next: null, previous: null, results: [category],
+      })),
+      http.get(`${apiBaseUrl}/expenses/`, () => HttpResponse.json({
+        count: expenses.length, next: null, previous: null, results: expenses,
+      })),
+      http.patch(`${apiBaseUrl}/expenses/expense-1/`, async ({ request }) => {
+        updated = await request.json()
+        expenses = [corrected]
+        return HttpResponse.json(corrected)
+      }),
+      http.delete(`${apiBaseUrl}/expenses/expense-1/`, () => {
+        expenses = []
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    const { result } = renderHook(() => ({
+      categories: useExpenseCategories(), list: useExpenses({ category: 'category-1' }),
+      update: useUpdateExpense(), remove: useDeleteExpense(),
+    }), { wrapper: createFinanceWrapper() })
+    await waitFor(() => {
+      expect(result.current.categories.data?.results).toEqual([category])
+      expect(result.current.list.data?.results).toEqual([expense])
+    })
+
+    await act(async () => {
+      await expect(result.current.update.mutateAsync({ id: 'expense-1', data: { amount: 425 } })).resolves.toEqual(corrected)
+    })
+    expect(updated).toEqual({ amount: 425 })
+    await waitFor(() => expect(result.current.list.data?.results).toEqual([corrected]))
+
+    await act(async () => { await result.current.remove.mutateAsync('expense-1') })
+    await waitFor(() => expect(result.current.list.data?.results).toEqual([]))
   })
 })

@@ -8,7 +8,9 @@ import type { ComponentProps } from 'react'
 import PurchaseOrderDetailPage from '../PurchaseOrderDetailPage'
 import type { VariantSearchSelect } from '../VariantSearchSelect'
 import { apiBaseUrl, registerBrowserBlobServer } from '../../../test/apiHookTestUtils'
+import { idleMutation, queryLoading, queryPending, querySuccess } from '../../../test/queryHookFixtures'
 import { server } from '../../../test/mswServer'
+import type { PurchaseOrder } from '../../../types/purchasing'
 
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual('react-router-dom')
@@ -90,7 +92,7 @@ const basePo = {
   warehouse_name: 'Warehouse 1',
   company_name: 'Company 1',
   purchase_order_number: 'PO-001',
-  status: 'DRAFT',
+  status: 'DRAFT' as const,
   supplier_name: 'Supplier A',
   supplier_id: null,
   forwarder_name: null,
@@ -1793,4 +1795,46 @@ it('shows error state when PO fetch fails', async () => {
   renderPage()
 
   expect(await screen.findByText('Server error')).toBeInTheDocument()
+})
+
+it('shows loading while retrieving the order and an empty state when it is missing', () => {
+  vi.mocked(useParams).mockReturnValue({ id: 'po-1' })
+  vi.mocked(usePurchaseOrder).mockReturnValue(queryLoading<PurchaseOrder>())
+  const pending = renderPage()
+  expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument()
+  pending.unmount()
+
+  vi.mocked(usePurchaseOrder).mockReturnValue(queryPending<PurchaseOrder>())
+  renderPage()
+  expect(screen.getByText('Purchase order not found.')).toBeInTheDocument()
+})
+
+it('keeps the selected purchase invoice ready when saving fails and submits it again on retry', async () => {
+  const user = userEvent.setup()
+  mockIsStaff = true
+  vi.mocked(useParams).mockReturnValue({ id: 'po-1' })
+  vi.mocked(usePurchaseOrder).mockReturnValue(querySuccess({
+    ...basePo, has_discount: false, editable_fields: { header: ['purchase_order_invoice_file'], order_detail: [] },
+  }))
+  const update = vi.fn<ReturnType<typeof useUpdatePurchaseOrder>['mutateAsync']>()
+    .mockRejectedValueOnce({ status: 0, message: 'Network error' })
+    .mockResolvedValueOnce({})
+  vi.mocked(useUpdatePurchaseOrder).mockReturnValue(idleMutation({ mutateAsync: update }))
+  renderPage()
+  await user.click(screen.getByRole('button', { name: 'Edit' }))
+  const invoice = new File(['invoice'], 'invoice.pdf', { type: 'application/pdf' })
+
+  await user.upload(screen.getByLabelText('Upload'), invoice)
+  expect(screen.getByText('✓ Ready')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to save'))
+  expect(screen.getByText('✓ Ready')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  await screen.findByRole('button', { name: 'Edit' })
+
+  expect(update).toHaveBeenCalledTimes(2)
+  expect(update).toHaveBeenLastCalledWith({
+    id: 'po-1', data: expect.objectContaining({ purchase_order_invoice_file: invoice }),
+  })
 })

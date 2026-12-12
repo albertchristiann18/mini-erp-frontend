@@ -2,6 +2,9 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import {
+  useCreateMarketplaceConnection, useDeleteMarketplaceConnection, useUpdateMarketplaceConnection,
+  useCreateShopeeShop, useDeleteShopeeShop, useUpdateShopeeShop,
+  useCreateTikTokShop, useDeleteTikTokShop, useUpdateTikTokShop,
   useMarketplaceConnections, useRefreshTikTokToken, useShopeeShops, useShopeeWebhookLogs,
   useTikTokShops, useTikTokWebhookLogs, useToggleMarketplaceConnection, useTriggerShopeeSync,
 } from '../../../hooks/api/useMarketplace'
@@ -126,5 +129,111 @@ describe('marketplace API hooks', () => {
     expect(result.current.data?.results).toEqual([])
     expect(params?.get('page')).toBe('1')
     expect(params?.get('page_size')).toBe('20')
+  })
+
+  it('refreshes connections after creating, renaming, and disconnecting a marketplace', async () => {
+    const url = `${apiBaseUrl}/marketplace-connections/`
+    const createPayload = { platform: 'TIKTOK' as const, display_name: 'New TikTok Store' }
+    const created = { ...createPayload, id: 'connection-1' }
+    const renamed = { ...created, display_name: 'Renamed TikTok Store' }
+    let connections: Array<typeof created> = []
+    server.use(
+      http.get(url, () => HttpResponse.json({
+        count: connections.length, next: null, previous: null, results: connections,
+      })),
+      http.post(url, async ({ request }) => {
+        expect(await request.json()).toEqual(createPayload)
+        connections = [created]
+        return HttpResponse.json(created, { status: 201 })
+      }),
+      http.patch(`${url}connection-1/`, async ({ request }) => {
+        expect(await request.json()).toEqual({ display_name: 'Renamed TikTok Store' })
+        connections = [renamed]
+        return HttpResponse.json(renamed)
+      }),
+      http.delete(`${url}connection-1/`, () => {
+        connections = []
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    const { result } = renderHook(() => ({
+      list: useMarketplaceConnections(),
+      create: useCreateMarketplaceConnection(),
+      update: useUpdateMarketplaceConnection(),
+      remove: useDeleteMarketplaceConnection(),
+    }), { wrapper: createQueryWrapper() })
+    await waitFor(() => expect(result.current.list.data?.results).toEqual([]))
+
+    await act(async () => { await result.current.create.mutateAsync(createPayload) })
+    await waitFor(() => expect(result.current.list.data?.results).toEqual([created]))
+
+    await act(async () => {
+      await result.current.update.mutateAsync({ id: 'connection-1', data: { display_name: 'Renamed TikTok Store' } })
+    })
+    await waitFor(() => expect(result.current.list.data?.results).toEqual([renamed]))
+
+    await act(async () => { await result.current.remove.mutateAsync('connection-1') })
+    await waitFor(() => expect(result.current.list.data?.results).toEqual([]))
+  })
+
+  it('creates and edits a Shopee shop and reports why deleting it was rejected', async () => {
+    const url = `${apiBaseUrl}/api/shopee/shops/`
+    const createPayload = {
+      shop_name: 'Shopee Store', shop_id: 101, partner_id: 201,
+      partner_key: 'fixture-key', access_token: 'fixture-access', refresh_token: 'fixture-refresh',
+    }
+    server.use(
+      http.post(url, async ({ request }) => {
+        expect(await request.json()).toEqual(createPayload)
+        return HttpResponse.json({ id: 'shopee-1', shop_name: 'Shopee Store' }, { status: 201 })
+      }),
+      http.patch(`${url}shopee-1/`, async ({ request }) => {
+        expect(await request.json()).toEqual({ shop_name: 'Renamed Shopee Store' })
+        return HttpResponse.json({ id: 'shopee-1', shop_name: 'Renamed Shopee Store' })
+      }),
+      http.delete(`${url}shopee-1/`, () => HttpResponse.json({ detail: 'Shop is in use' }, { status: 409 })),
+    )
+    const { result } = renderHook(() => ({
+      create: useCreateShopeeShop(), update: useUpdateShopeeShop(), remove: useDeleteShopeeShop(),
+    }), { wrapper: createQueryWrapper() })
+
+    await act(async () => {
+      await expect(result.current.create.mutateAsync(createPayload)).resolves.toMatchObject({ id: 'shopee-1' })
+      await expect(result.current.update.mutateAsync({
+        id: 'shopee-1', data: { shop_name: 'Renamed Shopee Store' },
+      })).resolves.toMatchObject({ shop_name: 'Renamed Shopee Store' })
+      await expect(result.current.remove.mutateAsync('shopee-1')).rejects.toEqual({ status: 409, message: 'Shop is in use' })
+    })
+  })
+
+  it('uses the TikTok shop identifier for warehouse updates and removal', async () => {
+    const url = `${apiBaseUrl}/api/tiktok/shops/`
+    const createPayload = {
+      company: 'company-1', shop_id: 'provider-shop-1', shop_name: 'TikTok Shop',
+      app_key: 'fixture-key', app_secret: 'fixture-secret',
+    }
+    server.use(
+      http.post(url, async ({ request }) => {
+        expect(await request.json()).toEqual(createPayload)
+        return HttpResponse.json({ id: 'tiktok-1', shop_id: 'provider-shop-1' }, { status: 201 })
+      }),
+      http.patch(`${url}tiktok-1/`, async ({ request }) => {
+        expect(await request.json()).toEqual({ warehouse: 'warehouse-1' })
+        return HttpResponse.json({ id: 'tiktok-1', warehouse: 'warehouse-1' })
+      }),
+      http.delete(`${url}tiktok-1/`, () => new HttpResponse(null, { status: 204 })),
+    )
+    const { result } = renderHook(() => ({
+      create: useCreateTikTokShop(), update: useUpdateTikTokShop(), remove: useDeleteTikTokShop(),
+    }), { wrapper: createQueryWrapper() })
+
+    await act(async () => {
+      await expect(result.current.create.mutateAsync(createPayload)).resolves.toMatchObject({ id: 'tiktok-1' })
+      await expect(result.current.update.mutateAsync({
+        id: 'tiktok-1', data: { warehouse: 'warehouse-1' },
+      })).resolves.toMatchObject({ warehouse: 'warehouse-1' })
+      await result.current.remove.mutateAsync('tiktok-1')
+    })
+    await waitFor(() => expect(result.current.remove.isSuccess).toBe(true))
   })
 })
