@@ -14,6 +14,7 @@ export default defineConfig({
       include: ['src/**/*.{ts,tsx}'],
       exclude: ['src/**/*.{test,spec}.{ts,tsx}', 'src/test/**'],
       reporter: ['text', 'json-summary'],
+      thresholds: { lines: 90 },
     },
   },
 })
