@@ -1,8 +1,12 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { vi, it, expect, beforeAll } from 'vitest'
 import { BulkStockModal } from '../BulkStockModal'
+import { toast } from '../../../lib/toast'
+import { idleMutation, querySuccess } from '../../../test/queryHookFixtures'
+
+vi.mock('../../../lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 vi.mock('../../../hooks/api/inventory', () => ({
   useAllVariants: vi.fn(),
@@ -237,4 +241,52 @@ it('"Update Stock" button is disabled when no valid rows', async () => {
 
   const updateButton = screen.getByRole('button', { name: /update stock/i })
   expect(updateButton).toBeDisabled()
+})
+
+it('keeps prepared adjustments after an error and reports partial success on retry', async () => {
+  const user = userEvent.setup()
+  const save = vi.fn<ReturnType<typeof useBulkUpdateInventory>['mutateAsync']>()
+    .mockRejectedValueOnce({ status: 0, message: 'Network error' })
+    .mockResolvedValueOnce({ summary: { successful: 1, failed: 1 } })
+  vi.mocked(useAllVariants).mockReturnValue(querySuccess({
+    ...mockVariants,
+    results: mockVariants.results.map(variant => ({
+      ...variant, product_supplier_link: null, product_photo_url: null, photo_url: null,
+    })),
+  }))
+  vi.mocked(useWarehouses).mockReturnValue(querySuccess(mockWarehouses))
+  vi.mocked(useBulkUpdateInventory).mockReturnValue(idleMutation({ mutateAsync: save }))
+  renderModal()
+
+  await user.click(screen.getByRole('button', { name: '+ Add Row' }))
+  const rows = screen.getAllByRole('row').slice(1)
+  for (const [rowIndex, variant] of ['Shirt · Red Shirt', 'Shirt · Blue Shirt'].entries()) {
+    const row = within(rows[rowIndex])
+    await user.click(row.getByPlaceholderText('Search variant...'))
+    await user.click(row.getByRole('button', { name: new RegExp(variant) }))
+    const [warehouse, operation] = row.getAllByRole('combobox')
+    await user.click(warehouse)
+    await user.click(await screen.findByRole('option', { name: 'Warehouse A' }))
+    await user.click(operation)
+    await user.click(await screen.findByRole('option', { name: rowIndex === 0 ? 'Add' : 'Remove' }))
+    const qty = row.getByRole('spinbutton')
+    await user.clear(qty)
+    await user.type(qty, rowIndex === 0 ? '4' : '2')
+  }
+  expect(screen.getByText('2 changes ready')).toBeInTheDocument()
+  expect(screen.getByText('Add 4')).toBeInTheDocument()
+  expect(screen.getByText('Remove 2')).toBeInTheDocument()
+
+  const submit = screen.getByRole('button', { name: 'Update Stock' })
+  await user.click(submit)
+  expect(toast.error).toHaveBeenCalledWith('Failed to update inventory')
+  expect(screen.getByText('2 changes ready')).toBeInTheDocument()
+  await user.click(submit)
+
+  expect(await screen.findByText('Successful: 1')).toBeInTheDocument()
+  expect(screen.getByText('Failed: 1')).toBeInTheDocument()
+  expect(save).toHaveBeenLastCalledWith([
+    { variant_id: 'v1', warehouse_id: 'w1', qty: 4, type: 'add' },
+    { variant_id: 'v2', warehouse_id: 'w1', qty: 2, type: 'min' },
+  ])
 })

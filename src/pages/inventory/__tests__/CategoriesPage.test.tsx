@@ -1,8 +1,14 @@
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { vi, it, expect, beforeAll } from 'vitest'
 import CategoriesPage from '../CategoriesPage'
+import { toast } from '../../../lib/toast'
+import { authSession, idleMutation, querySuccess } from '../../../test/queryHookFixtures'
+import type { Category } from '../../../types/inventory'
+
+vi.mock('../../../lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 const mockUseCategories = vi.fn()
 const mockUseUpdateCategory = vi.fn()
@@ -230,4 +236,50 @@ it('test_delete_category_blocked_shows_sku_modal', async () => {
   expect(screen.getByText('Jeans Slim')).toBeInTheDocument()
   expect(screen.getByText('DRS-001')).toBeInTheDocument()
   expect(screen.getByText('DRS-002')).toBeInTheDocument()
+})
+
+const dressCategory: Category = {
+  id: 'c1', name: 'Dress', category_code: 'DRS', description: '', is_active: true,
+  company: 'co1', cdate: '', udate: '',
+}
+
+it('submits category search and displays the empty result', async () => {
+  const user = userEvent.setup()
+  mockUseAuth.mockReturnValue(authSession(false))
+  mockUseCategories.mockImplementation(({ search }: { search?: string }) => querySuccess({
+    results: search ? [] : [dressCategory], count: search ? 0 : 1, next: null, previous: null,
+  }))
+  mockUseUpdateCategory.mockReturnValue(idleMutation())
+  mockUseDeleteCategory.mockReturnValue(idleMutation())
+  renderPage()
+
+  const search = screen.getByPlaceholderText('Search categories...')
+  await user.type(search, 'Shoes')
+  expect(screen.getByRole('cell', { name: 'Dress' })).toBeInTheDocument()
+  await user.keyboard('{Enter}')
+
+  expect(screen.getByText('No categories found')).toBeInTheDocument()
+  expect(mockUseCategories).toHaveBeenLastCalledWith({ page: 1, page_size: 20, search: 'Shoes' })
+})
+
+it('reports a rejected status change and deactivates the selected category on retry', async () => {
+  const user = userEvent.setup()
+  const update = vi.fn().mockRejectedValueOnce({ status: 0, message: 'Network error' })
+    .mockResolvedValueOnce({ ...dressCategory, is_active: false })
+  mockUseAuth.mockReturnValue(authSession(true))
+  mockUseCategories.mockReturnValue(querySuccess({
+    count: 1, results: [dressCategory], next: null, previous: null,
+  }))
+  mockUseUpdateCategory.mockReturnValue(idleMutation({ mutateAsync: update }))
+  mockUseDeleteCategory.mockReturnValue(idleMutation())
+  renderPage()
+
+  const deactivate = screen.getByRole('button', { name: 'Deactivate' })
+  await user.click(deactivate)
+  expect(toast.error).toHaveBeenCalledWith('Failed to update category')
+  expect(screen.getByRole('cell', { name: 'Active' })).toBeInTheDocument()
+  await user.click(deactivate)
+
+  expect(toast.success).toHaveBeenCalledWith('Category deactivated')
+  expect(update).toHaveBeenLastCalledWith({ id: 'c1', data: { is_active: false } })
 })

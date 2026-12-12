@@ -3,8 +3,14 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { vi, it, expect } from 'vitest'
+import type { useAuth } from '../../../contexts/AuthContext'
+import type {
+  useCompanyMarketplaces, useCreateCompanyMarketplace, useDeleteCompanyMarketplace, useUpdateCompanyMarketplace,
+} from '../../../hooks/api/inventory'
 import { toast } from '../../../lib/toast'
 import type { ApiError } from '../../../lib/errors'
+import { authSession, idleMutation, querySuccess } from '../../../test/queryHookFixtures'
+import type { CompanyMarketplace } from '../../../types/inventory'
 import MarketplacesPage from '../MarketplacesPage'
 
 const mockUseCompanyMarketplaces = vi.fn()
@@ -25,7 +31,7 @@ vi.mock('../../../contexts/AuthContext', () => ({
 }))
 
 vi.mock('../../../lib/toast', () => ({
-  toast: { success: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn() },
 }))
 
 function renderPage() {
@@ -45,7 +51,7 @@ async function openCreateDialog() {
   return screen.getByRole('dialog', { name: 'New Marketplace' })
 }
 
-const mockMarketplaces = [
+const mockMarketplaces: CompanyMarketplace[] = [
   { id: 'm1', company_id: 'c1', name: 'Shopee', is_active: true, cdate: '', udate: '' },
   { id: 'm2', company_id: 'c1', name: 'Tokopedia', is_active: true, cdate: '', udate: '' },
 ]
@@ -205,4 +211,120 @@ it('keeps the marketplace form open and shows a rejected name', async () => {
 
   expect(await within(dialog).findByText('This marketplace name is already in use')).toBeVisible()
   expect(name).toHaveValue('Shopee')
+})
+
+function mockStaffList() {
+  mockUseAuth.mockReturnValue(authSession(true) satisfies ReturnType<typeof useAuth>)
+  mockUseCompanyMarketplaces.mockReturnValue(querySuccess(baseListHook.data) satisfies ReturnType<typeof useCompanyMarketplaces>)
+  mockUseCreateCompanyMarketplace.mockReturnValue(idleMutation() satisfies ReturnType<typeof useCreateCompanyMarketplace>)
+  mockUseUpdateCompanyMarketplace.mockReturnValue(idleMutation() satisfies ReturnType<typeof useUpdateCompanyMarketplace>)
+  mockUseDeleteCompanyMarketplace.mockReturnValue(idleMutation() satisfies ReturnType<typeof useDeleteCompanyMarketplace>)
+}
+
+it('searches by name on Enter and through the Search button', async () => {
+  const user = userEvent.setup()
+  mockStaffList()
+  mockUseCompanyMarketplaces.mockImplementation(((params) => {
+    const results = params?.search
+      ? mockMarketplaces.filter(marketplace => marketplace.name === params.search)
+      : mockMarketplaces
+    return querySuccess({ ...baseListHook.data, results, count: results.length })
+  }) satisfies typeof useCompanyMarketplaces)
+  renderPage()
+
+  const search = screen.getByPlaceholderText('Search marketplaces...')
+  await user.type(search, 'Tokopedia{Enter}')
+  expect(screen.getByRole('cell', { name: 'Tokopedia' })).toBeInTheDocument()
+  expect(screen.queryByRole('cell', { name: 'Shopee' })).not.toBeInTheDocument()
+
+  await user.clear(search)
+  await user.type(search, 'Shopee')
+  await user.click(screen.getByRole('button', { name: 'Search' }))
+  expect(screen.getByRole('cell', { name: 'Shopee' })).toBeInTheDocument()
+  expect(screen.queryByRole('cell', { name: 'Tokopedia' })).not.toBeInTheDocument()
+})
+
+it('reports a failed status change and deactivates only the chosen marketplace after retry', async () => {
+  const user = userEvent.setup()
+  const mutateAsync = vi.fn<ReturnType<typeof useUpdateCompanyMarketplace>['mutateAsync']>()
+    .mockRejectedValueOnce({ status: 503, message: 'Try again' })
+    .mockResolvedValueOnce({ ...mockMarketplaces[1], is_active: false })
+  mockStaffList()
+  mockUseUpdateCompanyMarketplace.mockReturnValue(idleMutation({ mutateAsync }) satisfies ReturnType<typeof useUpdateCompanyMarketplace>)
+  renderPage()
+
+  const row = screen.getByRole('row', { name: /tokopedia/i })
+  const deactivate = within(row).getByRole('button', { name: 'Deactivate' })
+  await user.click(deactivate)
+  expect(toast.error).toHaveBeenCalledWith('Failed to update marketplace')
+  expect(within(row).getByText('Active')).toBeInTheDocument()
+
+  await user.click(deactivate)
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Marketplace deactivated'))
+  expect(mutateAsync).toHaveBeenCalledTimes(2)
+  expect(mutateAsync).toHaveBeenLastCalledWith({ id: 'm2', data: { is_active: false } })
+})
+
+it('prefills the selected marketplace and preserves the edit when saving fails', async () => {
+  const user = userEvent.setup()
+  const mutateAsync = vi.fn<ReturnType<typeof useUpdateCompanyMarketplace>['mutateAsync']>()
+    .mockRejectedValueOnce({ status: 503, message: 'Unavailable' })
+    .mockResolvedValueOnce({ ...mockMarketplaces[1], name: 'Updated Store' })
+  mockStaffList()
+  mockUseUpdateCompanyMarketplace.mockReturnValue(idleMutation({ mutateAsync }) satisfies ReturnType<typeof useUpdateCompanyMarketplace>)
+  renderPage()
+
+  const row = within(screen.getByRole('row', { name: /tokopedia/i }))
+  const [edit] = row.getAllByRole('button', { name: '' })
+  await user.click(edit)
+  const dialog = screen.getByRole('dialog', { name: 'Edit Marketplace' })
+  const form = within(dialog)
+  const name = form.getByPlaceholderText('Marketplace name')
+  expect(name).toHaveValue('Tokopedia')
+  expect(form.getByRole('checkbox', { name: 'Active' })).toBeChecked()
+  await user.clear(name)
+  await user.type(name, 'Updated Store')
+
+  const update = form.getByRole('button', { name: 'Update' })
+  await user.click(update)
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to save marketplace'))
+  expect(name).toHaveValue('Updated Store')
+
+  await user.click(update)
+  expect(mutateAsync).toHaveBeenLastCalledWith({ id: 'm2', data: { name: 'Updated Store', is_active: true } })
+  await waitFor(() => expect(dialog).not.toBeInTheDocument())
+  expect(toast.success).toHaveBeenCalledWith('Marketplace updated')
+})
+
+it('warns when a marketplace is in use and closes confirmation after a successful delete', async () => {
+  const user = userEvent.setup()
+  const mutateAsync = vi.fn<ReturnType<typeof useDeleteCompanyMarketplace>['mutateAsync']>()
+    .mockRejectedValueOnce({ status: 409, message: 'Already in use' })
+    .mockRejectedValueOnce({ status: 503, message: 'Unavailable' })
+    .mockResolvedValueOnce(undefined)
+  mockStaffList()
+  mockUseDeleteCompanyMarketplace.mockReturnValue(idleMutation({ mutateAsync }) satisfies ReturnType<typeof useDeleteCompanyMarketplace>)
+  renderPage()
+
+  const row = within(screen.getByRole('row', { name: /tokopedia/i }))
+  const [, remove] = row.getAllByRole('button', { name: '' })
+  await user.click(remove)
+  let dialog = screen.getByRole('dialog', { name: 'Delete Marketplace' })
+  expect(dialog).toHaveTextContent('Delete Tokopedia?')
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+  expect(mutateAsync).not.toHaveBeenCalled()
+
+  await user.click(remove)
+  dialog = screen.getByRole('dialog', { name: 'Delete Marketplace' })
+  const confirm = within(dialog).getByRole('button', { name: 'Delete' })
+  await user.click(confirm)
+  expect(toast.error).toHaveBeenCalledWith('Cannot delete — business entities are using this marketplace')
+  await user.click(confirm)
+  expect(toast.error).toHaveBeenCalledWith('Failed to delete marketplace')
+  expect(dialog).toBeInTheDocument()
+
+  await user.click(confirm)
+  expect(mutateAsync.mock.calls).toEqual([['m2'], ['m2'], ['m2']])
+  await waitFor(() => expect(dialog).not.toBeInTheDocument())
+  expect(toast.success).toHaveBeenCalledWith('Marketplace deleted')
 })

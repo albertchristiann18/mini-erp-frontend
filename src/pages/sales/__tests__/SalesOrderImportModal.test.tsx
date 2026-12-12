@@ -1,13 +1,16 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { vi, it, expect, beforeEach } from 'vitest'
 import type { ExcelImportPreviewResponse, ExcelImportConfirmResponse } from '../types'
+import type { useVariantSearch } from '../../../hooks/api/inventory'
+import type { useConfirmSalesOrderImport, usePreviewSalesOrderImport } from '../../../hooks/sales/useSales'
+import { idleMutation, querySuccess } from '../../../test/queryHookFixtures'
 
 const mockPreviewMutate = vi.fn()
 const mockConfirmMutate = vi.fn()
 
 const { mockUseVariantSearch } = vi.hoisted(() => ({
-  mockUseVariantSearch: vi.fn(() => ({ data: { results: [] as Array<unknown> }, isLoading: false })),
+  mockUseVariantSearch: vi.fn<typeof useVariantSearch>(),
 }))
 
 vi.mock('../../../hooks/api/inventory', () => ({
@@ -17,8 +20,10 @@ vi.mock('../../../hooks/api/inventory', () => ({
 }))
 
 vi.mock('../../../hooks/sales/useSales', () => ({
-  usePreviewSalesOrderImport: () => ({ mutate: mockPreviewMutate, isPending: false }),
-  useConfirmSalesOrderImport: () => ({ mutate: mockConfirmMutate, isPending: false }),
+  usePreviewSalesOrderImport: (): ReturnType<typeof usePreviewSalesOrderImport> =>
+    idleMutation({ mutate: mockPreviewMutate }),
+  useConfirmSalesOrderImport: (): ReturnType<typeof useConfirmSalesOrderImport> =>
+    idleMutation({ mutate: mockConfirmMutate }),
 }))
 
 import { SalesOrderImportModal } from '../SalesOrderImportModal'
@@ -72,7 +77,7 @@ async function selectWarehouse(user: ReturnType<typeof userEvent.setup>) {
 beforeEach(() => {
   mockPreviewMutate.mockReset()
   mockConfirmMutate.mockReset()
-  mockUseVariantSearch.mockReset()
+  mockUseVariantSearch.mockReset().mockReturnValue(querySuccess({ results: [], count: 0, next: null, previous: null }))
 })
 
 it('renders step 1 with disabled "Preview File" button when no file selected', () => {
@@ -448,10 +453,6 @@ it('SkuResolutionModal debounce: typing in search input does NOT call useVariant
   mockPreviewMutate.mockImplementation((_vars, { onSuccess }: { onSuccess: (data: ExcelImportPreviewResponse) => void }) => {
     onSuccess(previewWithUnmatched)
   })
-  mockUseVariantSearch
-    .mockReturnValueOnce({ data: { results: [] }, isLoading: false })
-    .mockReturnValue({ data: { results: [] }, isLoading: false })
-
   render(<SalesOrderImportModal open onClose={() => {}} onImportSuccess={() => {}} />)
 
   await user.upload(getFileInput(), new File(['dummy'], 'test.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
@@ -474,4 +475,61 @@ it('SkuResolutionModal debounce: typing in search input does NOT call useVariant
   await new Promise(r => setTimeout(r, 500))
 
   expect(mockUseVariantSearch.mock.calls.length).toBeGreaterThan(callsBeforeType)
+})
+
+it('uses the selected variant mapping when importing orders with an unmatched SKU', async () => {
+  const user = userEvent.setup()
+  mockPreviewMutate.mockImplementation((_vars, { onSuccess }: { onSuccess: (data: ExcelImportPreviewResponse) => void }) => {
+    onSuccess({
+      ...basePreview,
+      unmatched_skus: [{ shopee_sku: 'UNKNOWN-01', product_name: 'Blue Shirt', order_number: 'ORD-001' }],
+    })
+  })
+  mockUseVariantSearch.mockImplementation(({ search }) => querySuccess({
+    results: search === 'blue' ? [{
+      id: 'variant-blue', sku_variant_code: 'SHIRT-B', name: 'Blue', product_name: 'Shirt',
+      product: 'product-1', product_sku: 'SHIRT', category_name: 'Clothing',
+      product_supplier_link: null, product_photo_url: null, base_price: 75000,
+      total_available_qty: 2, physical_qty: 2, is_active: true,
+      last_unit_price_foreign: null, last_currency: null, last_discounted_unit_price_foreign: null,
+    }] : [],
+    count: search === 'blue' ? 1 : 0, next: null, previous: null,
+  }))
+  mockConfirmMutate.mockImplementation((_vars, { onSuccess }: { onSuccess: (data: ExcelImportConfirmResponse) => void }) => {
+    onSuccess(baseConfirm)
+  })
+
+  render(<SalesOrderImportModal open onClose={vi.fn()} onImportSuccess={vi.fn()} />)
+  await user.upload(getFileInput(), new File(['fixture'], 'orders.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
+  await selectMarketplace(user)
+  await selectWarehouse(user)
+  await user.click(screen.getByRole('button', { name: 'Preview File' }))
+  expect(screen.getByRole('button', { name: 'Proceed to Import' })).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: 'Resolve SKUs' }))
+
+  const mappings = within(screen.getByRole('dialog', { name: 'Resolve Unmatched SKU Codes' }))
+  const confirmMappings = mappings.getByRole('button', { name: 'Confirm Mappings' })
+  await user.type(mappings.getByPlaceholderText('Search variant...'), 'missing')
+  expect(await mappings.findByText('No variants found')).toBeInTheDocument()
+  await user.clear(mappings.getByPlaceholderText('Search variant...'))
+  await user.type(mappings.getByPlaceholderText('Search variant...'), 'blue')
+  await user.click(await mappings.findByRole('button', { name: /SHIRT-B/ }))
+  expect(mappings.getByText('SHIRT-B')).toBeInTheDocument()
+
+  await user.click(mappings.getByRole('button', { name: '×' }))
+  expect(confirmMappings).toBeDisabled()
+  await user.type(mappings.getByPlaceholderText('Search variant...'), 'blue')
+  await user.click(await mappings.findByRole('button', { name: /SHIRT-B/ }))
+  await user.click(confirmMappings)
+
+  await user.click(screen.getByRole('button', { name: 'Proceed to Import' }))
+  await user.click(screen.getByRole('button', { name: 'Confirm Import' }))
+  expect(mockConfirmMutate).toHaveBeenCalledWith(
+    expect.objectContaining({
+      skuMappings: [{ shopee_sku: 'UNKNOWN-01', variant_id: 'variant-blue' }],
+      skipUnmatched: false,
+    }),
+    expect.any(Object),
+  )
+  expect(await screen.findByText('Import Complete')).toBeInTheDocument()
 })

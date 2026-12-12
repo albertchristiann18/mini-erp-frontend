@@ -9,6 +9,8 @@ import { vi, it, expect, describe, beforeEach } from 'vitest'
 import React from 'react'
 import { useProductEdit } from '../../../hooks/inventory/useProductEdit'
 import { toast } from '../../../lib/toast'
+import { idleMutation, querySuccess } from '../../../test/queryHookFixtures'
+import type { Product } from '../../../types/inventory'
 
 vi.mock('../../../hooks/api/inventory', () => ({
   useProduct: vi.fn(() => ({ data: undefined, isLoading: false })),
@@ -44,6 +46,7 @@ import {
   useProduct, useCategories, useCreateProduct, useUpdateProduct,
   useSaveVariants, useSaveAnyVariants, useProductSuppliers,
   useCreateProductSupplier, useDeleteProductSupplier, useSuppliers,
+  useUploadDimensionImage, useDeleteDimensionImage,
 } from '../../../hooks/api/inventory'
 
 function makeQc() {
@@ -66,12 +69,12 @@ function mutationMock(overrides?: Record<string, unknown>) {
   return { mutateAsync: vi.fn().mockResolvedValue({}), isPending: false, ...overrides } as never
 }
 
-const baseProduct = {
+const baseProduct: Product = {
   id: '123', company: 'c1', category: 'cat1', category_id: 'cat1', category_name: 'Category 1',
   name: 'Test Product', sku_code: 'TST', description: 'A test product description',
   total_qty: 0, total_cogs: 0, length: 0, width: 0, height: 0, weight: 0,
   is_active: true, master_category_key: null, photos: [], variants: [],
-  variant_options: [], dim1_key: '', dim2_key: '', dim1_options: [], dim2_options: [],
+  variant_options: {}, dim1_key: '', dim2_key: '', dim1_options: [], dim2_options: [],
   dimension_images: [], cdate: '', udate: '',
 }
 
@@ -325,5 +328,118 @@ describe('create mode vs edit mode', () => {
       await result.current.onSubmit({ name: 'P', category: 'cat1', description: 'At least 25 chars here for test ok' })
     })
     expect(toast.error).toHaveBeenCalledWith('Variasi 1 dan Variasi 2 tidak boleh memiliki nama yang sama')
+  })
+})
+
+describe('editing a product with two dimensions', () => {
+  const redCover = { dim_key: 'Color', dim_value: 'Red', photo_url: '/red.png' }
+  const updated = vi.fn<ReturnType<typeof useUpdateProduct>['mutateAsync']>()
+  const savedVariants = vi.fn<ReturnType<typeof useSaveVariants>['mutateAsync']>()
+  const uploaded = vi.fn<ReturnType<typeof useUploadDimensionImage>['mutateAsync']>()
+  const deleted = vi.fn<ReturnType<typeof useDeleteDimensionImage>['mutateAsync']>()
+  const values = { name: 'Updated shirt', category: 'cat1', description: 'A description for the updated shirt.' }
+
+  beforeEach(() => {
+    vi.mocked(useParams).mockReturnValue({ id: '123' })
+    vi.mocked(useProduct).mockReturnValue(querySuccess({
+      ...baseProduct,
+      dim1_key: 'Color', dim1_options: ['Red'],
+      dim2_key: 'Size', dim2_options: ['Small'],
+      dimension_images: [redCover],
+      specifications: { Material: 'Cotton', Merek: 'Old brand' },
+      variants: [{
+        id: 'var-1', product: baseProduct.id, product_name: baseProduct.name, company: baseProduct.company,
+        name: 'Red Small', sku: baseProduct.sku_code, sku_variant_code: 'RED-S', base_price: 30000,
+        product_supplier_link: null, product_photo_url: null, photo_url: null,
+        total_available_qty: 0, total_incoming_qty: 0, is_active: true, cdate: '', udate: '',
+        variant_values: { Color: 'Red', Size: 'Small' },
+      }],
+    }))
+    vi.mocked(useCategories).mockReturnValue(querySuccess(mockCategories))
+    updated.mockReset().mockResolvedValue({ id: '123' })
+    savedVariants.mockReset().mockResolvedValue({
+      product_id: '123', created: 0, updated: 1, deactivated: [], kept_with_stock: [],
+    })
+    uploaded.mockReset().mockResolvedValue({ ...redCover, id: 'new-red', photo_url: '/new-red.png' })
+    deleted.mockReset().mockResolvedValue(undefined)
+    vi.mocked(useUpdateProduct).mockReturnValue(idleMutation({ mutateAsync: updated }))
+    vi.mocked(useSaveVariants).mockReturnValue(idleMutation({ mutateAsync: savedVariants }))
+    vi.mocked(useUploadDimensionImage).mockReturnValue(idleMutation({ mutateAsync: uploaded }))
+    vi.mocked(useDeleteDimensionImage).mockReturnValue(idleMutation({ mutateAsync: deleted }))
+  })
+
+  it('keeps active combinations and their prices when a size is replaced and a color is added', async () => {
+    const { result } = renderHook(() => useProductEdit(), { wrapper })
+    act(() => result.current.handleDim2OptionsChange(['Large']))
+    act(() => result.current.handleDim1OptionsChange(['Red', 'Blue']))
+    const blueRow = result.current.rows.findIndex(row => row.variantValues.Color === 'Blue')
+    act(() => result.current.handleRowChange(blueRow, 'base_price', 45000))
+    act(() => result.current.setBrand('New brand'))
+    await act(async () => result.current.onSubmit({ ...values, is_active: false, weight: 150 }))
+
+    expect(updated).toHaveBeenCalledWith({
+      id: '123',
+      data: {
+        ...values, is_active: false, weight: 150, height: 0, width: 0, length: 0,
+        specifications: { Material: 'Cotton', Merek: 'New brand' },
+        dim1_key: 'Color', dim1_options: ['Red', 'Blue'], dim2_key: 'Size', dim2_options: ['Large'],
+      },
+    })
+    expect(savedVariants).toHaveBeenCalledWith({
+      variant_options: { Color: ['Red', 'Blue'], Size: ['Large'] },
+      variants: [
+        { variant_values: { Color: 'Red', Size: 'Large' }, sku_variant_code: 'C1-TST-RED-LARGE', base_price: 0 },
+        { variant_values: { Color: 'Blue', Size: 'Large' }, sku_variant_code: 'C1-TST-BLUE-LARGE', base_price: 45000 },
+      ],
+    })
+    expect(toast.warning).toHaveBeenCalledWith('Struktur variasi berubah — listing Shopee mungkin perlu disinkronkan ulang')
+  })
+
+  it('defers deletion of the old primary dimension image until the swapped options are saved', async () => {
+    const { result } = renderHook(() => useProductEdit(), { wrapper })
+    expect(result.current.dimensionImages).toEqual([redCover])
+    act(() => result.current.handleSwapConfirmed())
+    expect(result.current.dimensionImages).toEqual([])
+    expect(deleted).not.toHaveBeenCalled()
+    await act(async () => result.current.onSubmit(values))
+
+    expect(deleted).toHaveBeenCalledWith({ dimKey: 'Color', dimValue: 'Red' })
+    expect(updated).toHaveBeenCalledWith({
+      id: '123', data: expect.objectContaining({ dim1_key: 'Size', dim2_key: 'Color' }),
+    })
+    expect(toast.success).toHaveBeenCalledWith('Product saved')
+  })
+
+  it('preserves an existing image on upload and delete errors and shows a successful replacement', async () => {
+    uploaded.mockRejectedValueOnce({ status: 413, message: 'Image is too large.' })
+    deleted.mockRejectedValueOnce({ status: 409, message: 'Image is in use.' })
+    const { result } = renderHook(() => useProductEdit(), { wrapper })
+    const file = new File(['pixels'], 'red.png', { type: 'image/png' })
+    await act(async () => result.current.handleDimensionImageUpload('Color', 'Red', file))
+    expect(result.current.dimensionImages).toEqual([redCover])
+    expect(toast.error).toHaveBeenCalledWith('Gagal mengupload foto variasi')
+
+    await act(async () => result.current.handleDimensionImageUpload('Color', 'Red', file))
+    expect(result.current.dimensionImages).toEqual([{ ...redCover, photo_url: '/new-red.png' }])
+    await act(async () => result.current.handleDimensionImageDelete('Color', 'Red'))
+    expect(result.current.dimensionImages).toHaveLength(1)
+    expect(toast.error).toHaveBeenCalledWith('Gagal menghapus foto variasi')
+
+    await act(async () => result.current.handleDimensionImageDelete('Color', 'Red'))
+    expect(result.current.dimensionImages).toEqual([])
+  })
+
+  it('allows a retry when product details save and variants are rejected', async () => {
+    savedVariants.mockRejectedValueOnce({ status: 400, message: 'Variant SKU already in use.' })
+    const { result } = renderHook(() => useProductEdit(), { wrapper })
+    await act(async () => result.current.onSubmit(values))
+
+    expect(toast.error).toHaveBeenCalledWith('Info produk tersimpan. Gagal menyimpan varian — coba lagi.')
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(result.current.isSaving).toBe(false)
+    expect(result.current.rows[0]).toMatchObject({ id: 'var-1', sku_variant_code: 'RED-S' })
+
+    await act(async () => result.current.onSubmit(values))
+    expect(toast.success).toHaveBeenCalledWith('Product saved')
   })
 })

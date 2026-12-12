@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { vi, it, expect } from 'vitest'
 import { toast } from '../../../lib/toast'
 import type { ApiError } from '../../../lib/errors'
+import { idleMutation, querySuccess } from '../../../test/queryHookFixtures'
 import type { TikTokShop } from '../../../types/tiktok'
 import TikTokSettingsPage from '../tiktok/TikTokSettingsPage'
 
@@ -47,17 +48,16 @@ function renderPage() {
 }
 
 function setupHooks() {
-  vi.mocked(useCreateTikTokShop).mockReturnValue(baseMutation as never)
-  vi.mocked(useUpdateTikTokShop).mockReturnValue(baseMutation as never)
-  vi.mocked(useDeleteTikTokShop).mockReturnValue(baseMutation as never)
-  vi.mocked(useRefreshTikTokToken).mockReturnValue(baseMutation as never)
+  vi.mocked(useCreateTikTokShop).mockReturnValue(idleMutation())
+  vi.mocked(useUpdateTikTokShop).mockReturnValue(idleMutation())
+  vi.mocked(useDeleteTikTokShop).mockReturnValue(idleMutation())
+  vi.mocked(useRefreshTikTokToken).mockReturnValue(idleMutation())
 }
 
 function showShops(...shops: TikTokShop[]) {
-  vi.mocked(useTikTokShops).mockReturnValue({
-    data: { results: shops, count: shops.length, next: null, previous: null },
-    isLoading: false, isError: false, error: null, refetch: vi.fn(),
-  } as never)
+  vi.mocked(useTikTokShops).mockReturnValue(querySuccess({
+    results: shops, count: shops.length, next: null, previous: null,
+  }))
 }
 
 async function submitShopRename() {
@@ -236,4 +236,54 @@ it('shows a shop update failure and preserves the entered changes', async () => 
   await waitFor(() => expect(vi.mocked(toast.error)).toHaveBeenCalledWith('Failed to update shop'))
   expect(dialog).toBeVisible()
   expect(name).toHaveValue('Renamed Shop')
+})
+
+it('registers a new TikTok shop with the supplied warehouse and credentials', async () => {
+  const user = userEvent.setup()
+  showShops()
+  setupHooks()
+  const mutateAsync = vi.fn<ReturnType<typeof useCreateTikTokShop>['mutateAsync']>().mockResolvedValue(shop)
+  vi.mocked(useCreateTikTokShop).mockReturnValue(idleMutation({ mutateAsync }))
+
+  renderPage()
+  await user.click(screen.getByRole('button', { name: 'Add Shop' }))
+  const dialog = screen.getByRole('dialog', { name: 'Add TikTok Shop' })
+  const [company, shopId, shopName, appKey, warehouse] = within(dialog).getAllByRole('textbox')
+  await user.type(company, 'My Company')
+  await user.type(shopId, 'shop123')
+  await user.type(shopName, 'TikTok Shop')
+  await user.type(appKey, 'fixture-key')
+  await user.tab()
+  await user.keyboard('fixture-secret')
+  await user.type(warehouse, 'Warehouse A')
+  await user.click(within(dialog).getByRole('button', { name: 'Create' }))
+
+  await waitFor(() => expect(dialog).not.toBeInTheDocument())
+  expect(mutateAsync).toHaveBeenCalledWith({
+    company: 'My Company', shop_id: 'shop123', shop_name: 'TikTok Shop',
+    app_key: 'fixture-key', app_secret: 'fixture-secret', warehouse: 'Warehouse A',
+  })
+  expect(toast.success).toHaveBeenCalledWith('Shop created')
+})
+
+it('deletes only the selected TikTok shop after confirming', async () => {
+  const user = userEvent.setup()
+  showShops(shop, { ...shop, id: 's2', shop_id: 'shop456', shop_name: 'Second Shop', is_active: false })
+  setupHooks()
+  const context = { client: new QueryClient(), meta: undefined }
+  const mutate = vi.fn<ReturnType<typeof useDeleteTikTokShop>['mutate']>()
+    .mockImplementation((id, options) => options?.onSuccess?.(undefined, id, undefined, context))
+  vi.mocked(useDeleteTikTokShop).mockReturnValue(idleMutation({ mutate }))
+
+  renderPage()
+  const row = within(screen.getByRole('row', { name: /second shop/i }))
+  expect(row.getByText('Inactive')).toBeInTheDocument()
+  await user.click(row.getByRole('button', { name: 'Delete' }))
+  const dialog = screen.getByRole('dialog', { name: 'Delete Shop' })
+  expect(mutate).not.toHaveBeenCalled()
+
+  await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
+  expect(mutate).toHaveBeenCalledWith('s2', expect.anything())
+  expect(toast.success).toHaveBeenCalledWith('Shop deleted')
+  await waitFor(() => expect(dialog).not.toBeInTheDocument())
 })

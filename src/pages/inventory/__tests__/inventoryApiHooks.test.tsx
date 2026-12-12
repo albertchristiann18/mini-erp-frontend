@@ -1,21 +1,254 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
+import {
+  useAttachBusinessEntity, useBusinessEntities, useCreateBusinessEntity, useDeleteBusinessEntity,
+  useDetachBusinessEntity, useProductBusinessEntities, useUpdateBusinessEntity,
+} from '../../../hooks/api/inventory/businessEntities'
 import { useCategories, useCreateCategory, useDeleteCategory, useUpdateCategory } from '../../../hooks/api/inventory/categories'
-import { useProducts } from '../../../hooks/api/inventory/products'
-import { useAvgSales, useStockClosingReport } from '../../../hooks/api/inventory/stock'
-import { apiBaseUrl, createQueryWrapper, registerApiServer } from '../../../test/apiHookTestUtils'
+import {
+  useDeleteDimensionImage, useDeleteProductPhoto, useDeleteVariantPhoto, useReorderProductPhotos,
+  useUploadAnyProductPhoto, useUploadAnyVariantPhoto, useUploadDimensionImage, useUploadProductPhoto, useUploadVariantPhoto,
+} from '../../../hooks/api/inventory/media'
+import { useProduct, useProducts } from '../../../hooks/api/inventory/products'
+import {
+  useCreateProductSupplier, useDeleteProductSupplier, useProductSuppliers, useUpdateProductSupplier,
+} from '../../../hooks/api/inventory/productSuppliers'
+import {
+  useAdjustStock, useAvgSales, useBulkUpdateInventory, useInventorySummary, useProductVariantStocks,
+  useSearchVariantStocks, useStockClosingReport, useStockMovements,
+} from '../../../hooks/api/inventory/stock'
+import {
+  useAllVariants, useProductVariants, useSaveAnyVariants, useSaveVariants, useUpdateVariantPrice, useVariantSearch,
+} from '../../../hooks/api/inventory/variants'
+import { apiBaseUrl, createQueryWrapper, registerBrowserBlobServer } from '../../../test/apiHookTestUtils'
 import { server } from '../../../test/mswServer'
 import type { StockClosingRow } from '../../../types/inventory'
 
-registerApiServer()
+registerBrowserBlobServer('inventory-test-token')
 
 const category = {
   id: 'category-1', name: 'Summer', category_code: 'SUM', company: 'company-1',
   description: '', is_active: true, cdate: '2026-02-01', udate: '2026-02-01',
 }
 
+function pageOf<T>(results: T[]) {
+  return { count: results.length, results, next: null, previous: null }
+}
+
 describe('inventory API hooks', () => {
+  it('refreshes warehouse stock after adjustment and keeps a search scoped to selected variants', async () => {
+    let quantity = 7
+    let adjustment: unknown
+    const requests: URLSearchParams[] = []
+    server.use(
+      http.get(`${apiBaseUrl}/product-variants/`, ({ request }) => {
+        requests.push(new URL(request.url).searchParams)
+        return HttpResponse.json(pageOf([{ id: 'variant-1', total_available_qty: quantity }]))
+      }),
+      http.post(`${apiBaseUrl}/inventory/adjust/`, async ({ request }) => {
+        adjustment = await request.json()
+        quantity = 3
+        return HttpResponse.json({ available_qty: quantity })
+      }),
+    )
+    const { result } = renderHook(() => ({
+      stock: useProductVariantStocks({ warehouse: 'warehouse-2' }),
+      search: useSearchVariantStocks(),
+      adjust: useAdjustStock(),
+    }), { wrapper: createQueryWrapper() })
+    await waitFor(() => expect(result.current.stock.data?.results[0].total_available_qty).toBe(7))
+
+    const selected = { variant_id: 'variant-1', warehouse_id: 'warehouse-2', type: 'min', qty: 4 } as const
+    await act(async () => { await result.current.adjust.mutateAsync(selected) })
+    await waitFor(() => expect(result.current.stock.data?.results[0].total_available_qty).toBe(3))
+    expect(adjustment).toEqual(selected)
+    expect(requests.every(params => params.get('warehouse') === 'warehouse-2')).toBe(true)
+
+    await act(async () => {
+      const found = await result.current.search.mutateAsync({ warehouse: 'warehouse-2', search: 'red shirt' })
+      expect(found.results[0]).toMatchObject({ id: 'variant-1', total_available_qty: 3 })
+    })
+    expect(requests.at(-1)?.get('search')).toBe('red shirt')
+  })
+
+  it('reports partial bulk stock success and refreshes movement history for the selected warehouse', async () => {
+    let movements: { id: string; qty: number }[] = []
+    let updateBody: unknown
+    const queries: URLSearchParams[] = []
+    const summary = { warehouses: [], products: [], summary: {
+      total_cogs_stock: 40_000, total_selling_price: 80_000, total_products: 1, total_variants: 2,
+    } }
+    server.use(
+      http.get(`${apiBaseUrl}/stock-movements/`, ({ request }) => {
+        queries.push(new URL(request.url).searchParams)
+        return HttpResponse.json(pageOf(movements))
+      }),
+      http.post(`${apiBaseUrl}/inventory/bulk_update/`, async ({ request }) => {
+        updateBody = await request.json()
+        movements = [{ id: 'move-1', qty: 4 }]
+        return HttpResponse.json({ summary: { successful: 1, failed: 1 } })
+      }),
+      http.get(`${apiBaseUrl}/inventory-summary/`, () => HttpResponse.json(summary)),
+    )
+    const { result } = renderHook(() => ({
+      movements: useStockMovements({ warehouse: 'warehouse-2', page: 1 }),
+      bulkUpdate: useBulkUpdateInventory(),
+      inventorySummary: useInventorySummary(),
+    }), { wrapper: createQueryWrapper() })
+    await waitFor(() => expect(result.current.movements.data?.count).toBe(0))
+    await waitFor(() => expect(result.current.inventorySummary.data).toEqual(summary))
+
+    const updates = [
+      { variant_id: 'variant-1', warehouse_id: 'warehouse-2', qty: 4, type: 'add' as const },
+      { variant_id: 'variant-2', warehouse_id: 'warehouse-2', qty: 100, type: 'min' as const },
+    ]
+    await act(async () => {
+      await expect(result.current.bulkUpdate.mutateAsync(updates)).resolves.toEqual({
+        summary: { successful: 1, failed: 1 },
+      })
+    })
+    await waitFor(() => expect(result.current.movements.data?.results).toEqual(movements))
+    expect(updateBody).toEqual(updates)
+    expect(queries).toHaveLength(2)
+    expect(queries.every(params => params.get('warehouse') === 'warehouse-2')).toBe(true)
+  })
+
+  it('refreshes supplier links after creating, updating, and removing a product supplier', async () => {
+    const supplier = { id: 'link-1', supplier_id: 'supplier-2', supplier_name: 'Fabric Supplier', supplier_link: null }
+    const updated = { ...supplier, supplier_link: 'https://example.test/fabric' }
+    let suppliers: (typeof supplier | typeof updated)[] = []
+    const queries: (string | null)[] = []
+    const bodies: unknown[] = []
+    const endpoint = `${apiBaseUrl}/product-suppliers/`
+    server.use(
+      http.get(endpoint, ({ request }) => {
+        queries.push(new URL(request.url).searchParams.get('product_id'))
+        return HttpResponse.json(pageOf(suppliers))
+      }),
+      http.post(endpoint, async ({ request }) => {
+        bodies.push(await request.json())
+        suppliers = [supplier]
+        return HttpResponse.json(supplier, { status: 201 })
+      }),
+      http.patch(`${endpoint}link-1/`, async ({ request }) => {
+        bodies.push(await request.json())
+        suppliers = [updated]
+        return HttpResponse.json(updated)
+      }),
+      http.delete(`${endpoint}link-1/`, () => {
+        suppliers = []
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    const { result } = renderHook(() => ({
+      list: useProductSuppliers('product-4'),
+      create: useCreateProductSupplier('product-4'),
+      update: useUpdateProductSupplier('product-4'),
+      remove: useDeleteProductSupplier('product-4'),
+    }), { wrapper: createQueryWrapper() })
+    await waitFor(() => expect(result.current.list.data?.results).toEqual([]))
+    await act(async () => { await result.current.create.mutateAsync({ supplier_id: 'supplier-2' }) })
+    await waitFor(() => expect(result.current.list.data?.results).toEqual([supplier]))
+    await act(async () => {
+      await result.current.update.mutateAsync({ id: 'link-1', supplier_link: 'https://example.test/fabric' })
+    })
+    await waitFor(() => expect(result.current.list.data?.results).toEqual([updated]))
+    await act(async () => { await result.current.remove.mutateAsync('link-1') })
+    await waitFor(() => expect(result.current.list.data?.results).toEqual([]))
+    expect(bodies).toEqual([
+      { product_id: 'product-4', supplier_id: 'supplier-2' }, { supplier_link: 'https://example.test/fabric' },
+    ])
+    expect(queries).toEqual(['product-4', 'product-4', 'product-4', 'product-4'])
+  })
+
+  it('refreshes the selected product assignments when a business entity is attached or detached', async () => {
+    const assignment = { id: 'assignment-2', product_id: 'product-4', business_entity_id: 'entity-3' }
+    let assignments: typeof assignment[] = []
+    let body: unknown
+    const queries: (string | null)[] = []
+    const endpoint = `${apiBaseUrl}/product-business-entities/`
+    server.use(
+      http.get(endpoint, ({ request }) => {
+        queries.push(new URL(request.url).searchParams.get('product_id'))
+        return HttpResponse.json(pageOf(assignments))
+      }),
+      http.post(endpoint, async ({ request }) => {
+        body = await request.json()
+        assignments = [assignment]
+        return HttpResponse.json({ ...assignment, created: true }, { status: 201 })
+      }),
+      http.delete(`${endpoint}assignment-2/`, () => {
+        assignments = []
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    const { result } = renderHook(() => ({
+      assignments: useProductBusinessEntities('product-4'),
+      attach: useAttachBusinessEntity('product-4'),
+      detach: useDetachBusinessEntity('product-4'),
+    }), { wrapper: createQueryWrapper() })
+
+    await waitFor(() => expect(result.current.assignments.data?.results).toEqual([]))
+    await act(async () => {
+      await expect(result.current.attach.mutateAsync('entity-3')).resolves.toMatchObject({ created: true })
+    })
+    await waitFor(() => expect(result.current.assignments.data?.results).toEqual([assignment]))
+    await act(async () => { await result.current.detach.mutateAsync('assignment-2') })
+    await waitFor(() => expect(result.current.assignments.data?.results).toEqual([]))
+    expect(body).toEqual({ product_id: 'product-4', business_entity_id: 'entity-3' })
+    expect(queries).toEqual(['product-4', 'product-4', 'product-4'])
+  })
+
+  it('reloads the marketplace entity list after creating, renaming, and removing a store', async () => {
+    const entity = { id: 'entity-3', marketplace_id: 'market-1', name: 'Travel Store', is_active: true }
+    const renamed = { ...entity, name: 'Travel Outlet' }
+    let entities: typeof entity[] = []
+    const queries: (string | null)[] = []
+    const bodies: unknown[] = []
+    const endpoint = `${apiBaseUrl}/business-entities/`
+    server.use(
+      http.get(endpoint, ({ request }) => {
+        queries.push(new URL(request.url).searchParams.get('marketplace_id'))
+        return HttpResponse.json(pageOf(entities))
+      }),
+      http.post(endpoint, async ({ request }) => {
+        bodies.push(await request.json())
+        entities = [entity]
+        return HttpResponse.json(entity, { status: 201 })
+      }),
+      http.patch(`${endpoint}entity-3/`, async ({ request }) => {
+        bodies.push(await request.json())
+        entities = [renamed]
+        return HttpResponse.json(renamed)
+      }),
+      http.delete(`${endpoint}entity-3/`, () => {
+        entities = []
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    const { result } = renderHook(() => ({
+      entities: useBusinessEntities({ marketplace_id: 'market-1' }),
+      create: useCreateBusinessEntity(),
+      update: useUpdateBusinessEntity(),
+      remove: useDeleteBusinessEntity(),
+    }), { wrapper: createQueryWrapper() })
+
+    await waitFor(() => expect(result.current.entities.data?.results).toEqual([]))
+    await act(async () => {
+      await result.current.create.mutateAsync({ marketplace_id: 'market-1', name: 'Travel Store' })
+    })
+    await waitFor(() => expect(result.current.entities.data?.results).toEqual([entity]))
+    await act(async () => {
+      await result.current.update.mutateAsync({ id: 'entity-3', data: { name: 'Travel Outlet' } })
+    })
+    await waitFor(() => expect(result.current.entities.data?.results).toEqual([renamed]))
+    await act(async () => { await result.current.remove.mutateAsync('entity-3') })
+    await waitFor(() => expect(result.current.entities.data?.results).toEqual([]))
+    expect(bodies).toEqual([{ marketplace_id: 'market-1', name: 'Travel Store' }, { name: 'Travel Outlet' }])
+    expect(queries).toEqual(['market-1', 'market-1', 'market-1', 'market-1'])
+  })
+
   it('refreshes a filtered category list after creating, renaming, and deleting a category', async () => {
     let categories = [category]
     let createBody: unknown
@@ -158,5 +391,218 @@ describe('inventory API hooks', () => {
     await waitFor(() => expect(result.current.data).toEqual(response))
     expect(searchParams?.get('variant_ids')).toBe('variant-1')
     expect(searchParams?.get('days')).toBe('7')
+  })
+
+  it('shows uploaded product photos in the new order and removes a deleted photo', async () => {
+    const cover = { id: 'photo-1', image_url: '/cover.png', order: 0, is_primary: true }
+    const detail = { id: 'photo-2', image_url: '/detail.png', order: 1, is_primary: false }
+    let photos = [cover]
+    let uploadedImage = ''
+    let requestedOrder: unknown
+    server.use(
+      http.get(`${apiBaseUrl}/product/product-1/`, () => HttpResponse.json({ id: 'product-1', photos })),
+      http.post(`${apiBaseUrl}/product/product-1/photos/`, async ({ request }) => {
+        uploadedImage = await request.text()
+        photos = [cover, detail]
+        return HttpResponse.json(detail, { status: 201 })
+      }),
+      http.patch(`${apiBaseUrl}/product/product-1/photos/photo-2/reorder/`, async ({ request }) => {
+        requestedOrder = await request.json()
+        photos = [detail, cover]
+        return HttpResponse.json({})
+      }),
+      http.delete(`${apiBaseUrl}/product/product-1/photos/photo-1/`, () => {
+        photos = [detail]
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+
+    const { result } = renderHook(() => ({
+      product: useProduct('product-1'),
+      upload: useUploadProductPhoto('product-1'),
+      reorder: useReorderProductPhotos('product-1'),
+      remove: useDeleteProductPhoto('product-1'),
+    }), { wrapper: createQueryWrapper() })
+    await waitFor(() => expect(result.current.product.data?.photos).toEqual([cover]))
+
+    await act(async () => {
+      const image = new File(['pixels'], 'detail.png', { type: 'image/png' })
+      await expect(result.current.upload.mutateAsync(image)).resolves.toEqual(detail)
+    })
+    expect(uploadedImage).toMatch(/name="image"[^\r\n]*\r?\nContent-Type: image\/png/)
+    await waitFor(() => expect(result.current.product.data?.photos).toEqual([cover, detail]))
+
+    await act(async () => {
+      await result.current.reorder.mutateAsync(['photo-2', 'photo-1'])
+    })
+    expect(requestedOrder).toEqual({ photo_ids: ['photo-2', 'photo-1'] })
+    await waitFor(() => expect(result.current.product.data?.photos).toEqual([detail, cover]))
+
+    await act(async () => {
+      await result.current.remove.mutateAsync('photo-1')
+    })
+    await waitFor(() => expect(result.current.product.data?.photos).toEqual([detail]))
+  })
+
+  it('saves and removes images for one variant and one dimension value', async () => {
+    const variantPhoto = { photo_url: '/red-shirt.png' }
+    const colorPhoto = { id: 'color-photo', dim_key: 'color', dim_value: 'Red', photo_url: '/red.png' }
+    let variantUpload = ''
+    let dimensionUpload = ''
+    let deletedDimension: unknown
+    server.use(
+      http.post(`${apiBaseUrl}/product/product-1/variants/variant-red/photo/`, async ({ request }) => {
+        variantUpload = await request.text()
+        return HttpResponse.json(variantPhoto)
+      }),
+      http.delete(`${apiBaseUrl}/product/product-1/variants/variant-red/photo/`, () =>
+        new HttpResponse(null, { status: 204 })),
+      http.post(`${apiBaseUrl}/product/product-1/dimension-image/`, async ({ request }) => {
+        dimensionUpload = await request.text()
+        return HttpResponse.json(colorPhoto)
+      }),
+      http.delete(`${apiBaseUrl}/product/product-1/dimension-image/`, async ({ request }) => {
+        deletedDimension = await request.json()
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    const { result } = renderHook(() => ({
+      uploadVariant: useUploadVariantPhoto('product-1'),
+      removeVariant: useDeleteVariantPhoto('product-1'),
+      uploadDimension: useUploadDimensionImage('product-1'),
+      removeDimension: useDeleteDimensionImage('product-1'),
+    }), { wrapper: createQueryWrapper() })
+    const photo = new File(['pixels'], 'red.png', { type: 'image/png' })
+
+    await act(async () => {
+      await expect(result.current.uploadVariant.mutateAsync({ variantId: 'variant-red', image: photo })).resolves.toEqual(variantPhoto)
+      await result.current.removeVariant.mutateAsync('variant-red')
+      await expect(result.current.uploadDimension.mutateAsync({
+        dimKey: 'color', dimValue: 'Red', photo,
+      })).resolves.toEqual(colorPhoto)
+      await result.current.removeDimension.mutateAsync({ dimKey: 'color', dimValue: 'Red' })
+    })
+
+    expect(variantUpload).toMatch(/name="image"[^\r\n]*\r?\nContent-Type: image\/png/)
+    expect(dimensionUpload).toMatch(/name="dim_key"\r?\n\r?\ncolor/)
+    expect(dimensionUpload).toMatch(/name="dim_value"\r?\n\r?\nRed/)
+    expect(dimensionUpload).toMatch(/name="photo"[^\r\n]*\r?\nContent-Type: image\/png/)
+    expect(deletedDimension).toEqual({ dim_key: 'color', dim_value: 'Red' })
+  })
+
+  it('returns a validation error when a purchasing row cannot save a photo for its product or variant', async () => {
+    server.use(
+      http.post(`${apiBaseUrl}/product/product-1/photos/`, () =>
+        HttpResponse.json({ image: ['Unsupported image format.'] }, { status: 400 })),
+      http.post(`${apiBaseUrl}/product/product-2/variants/variant-red/photo/`, () =>
+        HttpResponse.json({ image: ['Unsupported image format.'] }, { status: 400 })),
+    )
+    const { result } = renderHook(() => ({
+      product: useUploadAnyProductPhoto(),
+      variant: useUploadAnyVariantPhoto(),
+    }), { wrapper: createQueryWrapper() })
+    const image = new File(['text'], 'notes.txt', { type: 'text/plain' })
+    const error = { status: 400, fieldErrors: { image: 'Unsupported image format.' } }
+
+    await act(async () => {
+      await expect(result.current.product.mutateAsync({ productId: 'product-1', image })).rejects.toMatchObject(error)
+      await expect(result.current.variant.mutateAsync({
+        productId: 'product-2', variantId: 'variant-red', image,
+      })).rejects.toMatchObject(error)
+    })
+  })
+
+  it('loads the requested page, active variant list, and supplier search as separate results', async () => {
+    server.use(http.get(`${apiBaseUrl}/product-variants/`, ({ request }) => {
+      const params = new URL(request.url).searchParams
+      const rows = []
+      if (params.get('page') === '3' && params.get('page_size') === '12') rows.push({ id: 'variant-25' })
+      if (params.get('is_active') === 'true' && params.get('page_size') === '500') rows.push({ id: 'variant-active' })
+      if (params.get('search') === 'shirt' && params.get('supplier_id') === 'supplier-1' && params.get('page_size') === '5') {
+        rows.push({ id: 'variant-supplier' })
+      }
+      return HttpResponse.json({ count: rows.length, next: null, previous: null, results: rows })
+    }))
+
+    const { result, rerender } = renderHook(({ enabled }) => ({
+      page: useProductVariants(3, 12),
+      active: useAllVariants(),
+      search: useVariantSearch({ search: 'shirt', supplier_id: 'supplier-1', page_size: 5 }, enabled),
+    }), { wrapper: createQueryWrapper(), initialProps: { enabled: false } })
+    await waitFor(() => {
+      expect(result.current.page.data?.results).toEqual([{ id: 'variant-25' }])
+      expect(result.current.active.data?.results).toEqual([{ id: 'variant-active' }])
+    })
+    expect(result.current.search.fetchStatus).toBe('idle')
+    rerender({ enabled: true })
+    await waitFor(() => expect(result.current.search.data?.results).toEqual([{ id: 'variant-supplier' }]))
+  })
+
+  it('refreshes displayed product and variant prices after updating a price', async () => {
+    const variant = { id: 'variant-red', base_price: 20_000 }
+    let savedVariant = variant
+    let priceRequest: unknown
+    server.use(
+      http.get(`${apiBaseUrl}/product/product-1/`, () =>
+        HttpResponse.json({ id: 'product-1', variants: [savedVariant] })),
+      http.get(`${apiBaseUrl}/product/`, () =>
+        HttpResponse.json({ count: 1, next: null, previous: null, results: [{ id: 'product-1', variants: [savedVariant] }] })),
+      http.patch(`${apiBaseUrl}/product/product-1/update_variant_price/variant-red/`, async ({ request }) => {
+        priceRequest = await request.json()
+        savedVariant = { ...variant, base_price: 24_000 }
+        return HttpResponse.json(savedVariant)
+      }),
+    )
+    const { result } = renderHook(() => ({
+      product: useProduct('product-1'),
+      products: useProducts(),
+      update: useUpdateVariantPrice(),
+    }), { wrapper: createQueryWrapper() })
+    await waitFor(() => {
+      expect(result.current.product.data?.variants).toEqual([variant])
+      expect(result.current.products.data?.results[0].variants).toEqual([variant])
+    })
+    await act(async () => {
+      await expect(result.current.update.mutateAsync({
+        productId: 'product-1', variantId: 'variant-red', basePrice: 24_000,
+      })).resolves.toEqual({ id: 'variant-red', base_price: 24_000 })
+    })
+    expect(priceRequest).toEqual({ base_price: 24_000 })
+    await waitFor(() => {
+      expect(result.current.product.data?.variants?.[0].base_price).toBe(24_000)
+      expect(result.current.products.data?.results[0].variants?.[0].base_price).toBe(24_000)
+    })
+  })
+
+  it('saves variant options for both an existing product and a newly created product', async () => {
+    let optionsByProduct: Record<string, unknown> = {}
+    server.use(http.post(`${apiBaseUrl}/product/:productId/save_variants/`, async ({ request, params }) => {
+      const productId = String(params.productId)
+      optionsByProduct = { ...optionsByProduct, [productId]: await request.json() }
+      return HttpResponse.json({
+        product_id: productId, created: 1, updated: 0, deactivated: [], kept_with_stock: [],
+      })
+    }))
+    const { result } = renderHook(() => ({
+      existing: useSaveVariants('product-existing'),
+      newlyCreated: useSaveAnyVariants(),
+    }), { wrapper: createQueryWrapper() })
+    const redOptions = {
+      variant_options: { Color: ['Red'] },
+      variants: [{ variant_values: { Color: 'Red' }, sku_variant_code: 'RED', base_price: 20_000 }],
+    }
+    const smallOptions = {
+      variant_options: { Size: ['Small'] },
+      variants: [{ variant_values: { Size: 'Small' }, sku_variant_code: 'S', base_price: 15_000 }],
+    }
+    await act(async () => {
+      await expect(result.current.existing.mutateAsync(redOptions)).resolves.toMatchObject({
+        product_id: 'product-existing', created: 1,
+      })
+      await expect(result.current.newlyCreated.mutateAsync({
+        productId: 'product-new', data: smallOptions,
+      })).resolves.toMatchObject({ product_id: 'product-new', created: 1 })
+    })
+    expect(optionsByProduct).toEqual({ 'product-existing': redOptions, 'product-new': smallOptions })
   })
 })

@@ -1,9 +1,14 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { vi, it, expect } from 'vitest'
+import { toast } from '../../../lib/toast'
+import { idleMutation, querySuccess } from '../../../test/queryHookFixtures'
+import type { MarketplaceConnection } from '../../../types/marketplace'
 import MarketplaceSettingsPage from '../MarketplaceSettingsPage'
+
+vi.mock('../../../lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 vi.mock('../../../hooks/api/useMarketplace', () => ({
   useMarketplaceConnections: vi.fn(),
@@ -24,6 +29,15 @@ const mockConnections = [
 ]
 
 const baseMutation = { mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }
+
+function setupConnectionHooks(connections: MarketplaceConnection[]) {
+  vi.mocked(useMarketplaceConnections).mockReturnValue(querySuccess({
+    results: connections, count: connections.length, next: null, previous: null,
+  }))
+  vi.mocked(useCreateMarketplaceConnection).mockReturnValue(idleMutation())
+  vi.mocked(useToggleMarketplaceConnection).mockReturnValue(idleMutation())
+  vi.mocked(useDeleteMarketplaceConnection).mockReturnValue(idleMutation())
+}
 
 function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -116,4 +130,82 @@ it('disables submit button while in flight', async () => {
 
   const submitBtn = screen.getByRole('button', { name: /connecting/i })
   expect(submitBtn).toBeDisabled()
+})
+
+it('preserves a rejected connection name and connects the selected platform after retry', async () => {
+  const user = userEvent.setup()
+  setupConnectionHooks([])
+  const mutateAsync = vi.fn<ReturnType<typeof useCreateMarketplaceConnection>['mutateAsync']>()
+    .mockRejectedValueOnce({ status: 400, message: 'Invalid connection', fieldErrors: { display_name: 'Name is already used' } })
+    .mockResolvedValueOnce({ ...mockConnections[0], id: 'connection-tiktok', platform: 'TIKTOK', display_name: 'TikTok Store' })
+  vi.mocked(useCreateMarketplaceConnection).mockReturnValue(idleMutation({ mutateAsync }))
+
+  renderPage()
+  await user.click(screen.getByRole('button', { name: 'Connect Marketplace' }))
+  const dialog = screen.getByRole('dialog', { name: 'Connect Marketplace' })
+  const name = within(dialog).getByRole('textbox')
+  const connect = within(dialog).getByRole('button', { name: 'Connect' })
+  await user.click(within(dialog).getByRole('button', { name: 'TikTok' }))
+  await user.type(name, 'Official Store')
+  await user.click(connect)
+
+  expect(await within(dialog).findByText('Name is already used')).toBeInTheDocument()
+  expect(name).toHaveValue('Official Store')
+  await user.clear(name)
+  await user.type(name, 'TikTok Store')
+  await user.click(connect)
+
+  expect(mutateAsync).toHaveBeenNthCalledWith(1, { platform: 'TIKTOK', display_name: 'Official Store' })
+  expect(mutateAsync).toHaveBeenNthCalledWith(2, { platform: 'TIKTOK', display_name: 'TikTok Store' })
+  await waitFor(() => expect(dialog).not.toBeInTheDocument())
+  expect(toast.success).toHaveBeenCalledWith('Marketplace connected')
+})
+
+it('leaves the current connection active when a status change is rejected', async () => {
+  const user = userEvent.setup()
+  setupConnectionHooks(mockConnections)
+  const context = { client: new QueryClient(), meta: undefined }
+  const mutate = vi.fn<ReturnType<typeof useToggleMarketplaceConnection>['mutate']>()
+    .mockImplementation((id, options) => options?.onError?.(
+      Object.assign(new Error('Status change rejected'), { status: 409 }), id, undefined, context,
+    ))
+  vi.mocked(useToggleMarketplaceConnection).mockReturnValue(idleMutation({ mutate }))
+
+  renderPage()
+  const connection = screen.getByRole('switch', { checked: true })
+  await user.click(connection)
+
+  expect(mutate).toHaveBeenCalledWith('c1', expect.anything())
+  expect(toast.error).toHaveBeenCalledWith('Failed to toggle connection')
+  expect(connection).toBeChecked()
+})
+
+it('cancels disconnect without a request and keeps confirmation open when disconnect fails', async () => {
+  const user = userEvent.setup()
+  setupConnectionHooks(mockConnections)
+  const context = { client: new QueryClient(), meta: undefined }
+  const mutate = vi.fn<ReturnType<typeof useDeleteMarketplaceConnection>['mutate']>()
+    .mockImplementationOnce((id, options) => options?.onError?.({ status: 500, message: 'Disconnect failed' }, id, undefined, context))
+    .mockImplementationOnce((id, options) => options?.onSuccess?.(undefined, id, undefined, context))
+  vi.mocked(useDeleteMarketplaceConnection).mockReturnValue(idleMutation({ mutate }))
+
+  renderPage()
+  const [, remove] = screen.getAllByRole('button', { name: '' })
+  await user.click(remove)
+  const heading = 'Disconnect Marketplace'
+  await user.click(within(screen.getByRole('dialog', { name: heading })).getByRole('button', { name: 'Cancel' }))
+  expect(mutate).not.toHaveBeenCalled()
+
+  await user.click(remove)
+  const dialog = screen.getByRole('dialog', { name: heading })
+  const disconnect = within(dialog).getByRole('button', { name: 'Disconnect' })
+  await user.click(disconnect)
+  expect(toast.error).toHaveBeenCalledWith('Failed to disconnect')
+  expect(dialog).toBeInTheDocument()
+
+  await user.click(disconnect)
+  expect(mutate).toHaveBeenCalledTimes(2)
+  expect(mutate).toHaveBeenLastCalledWith('c1', expect.anything())
+  await waitFor(() => expect(dialog).not.toBeInTheDocument())
+  expect(toast.success).toHaveBeenCalledWith('Disconnected')
 })

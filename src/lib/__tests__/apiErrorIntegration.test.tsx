@@ -12,10 +12,10 @@
  */
 
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import { describe, it, expect, vi } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { http, HttpResponse } from 'msw'
 import { useQuery } from '@tanstack/react-query'
-import { createQueryWrapper, registerApiServer } from '../../test/apiHookTestUtils'
+import { apiBaseUrl, createQueryWrapper, registerApiServer } from '../../test/apiHookTestUtils'
 import { server } from '../../test/mswServer'
 import { ErrorState } from '../../components/ui/queryPrimitives'
 import client from '../../api/client'
@@ -121,5 +121,83 @@ describe('ApiError shape from ErrorState component (unit — no MSW)', () => {
     const retryButton = screen.getByRole('button', { name: /retry/i })
     fireEvent.click(retryButton)
     expect(onRetry).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('expired session recovery at the API client', () => {
+  const expired = { access: 'expired-access', refresh: 'original-refresh' }
+  const renewed = { access: 'renewed-access', refresh: 'renewed-refresh' }
+
+  beforeEach(() => {
+    let stored: string | null = JSON.stringify(expired)
+    vi.spyOn(localStorage, 'getItem').mockImplementation(key => key === 'tokens' ? stored : null)
+    vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+      if (key === 'tokens') stored = value
+    })
+    vi.spyOn(localStorage, 'removeItem').mockImplementation(key => {
+      if (key === 'tokens') stored = null
+    })
+  })
+
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it('renews an expired session once and retries both pending requests with the new token', async () => {
+    const requestedTokens: Array<string | null> = []
+    const refreshRequests = vi.fn()
+    let finishRefresh = () => {}
+    const resumeRefresh = new Promise<void>(resolve => { finishRefresh = resolve })
+    server.use(
+      http.get(`${apiBaseUrl}/api/session-resource/:id/`, ({ request, params }) => {
+        const authorization = request.headers.get('Authorization')
+        requestedTokens.push(authorization)
+        return authorization === 'Bearer renewed-access'
+          ? HttpResponse.json({ id: params.id })
+          : HttpResponse.json({ detail: 'Access expired' }, { status: 401 })
+      }),
+      http.post(`${apiBaseUrl}/api/token/refresh/`, async ({ request }) => {
+        refreshRequests(await request.json())
+        await resumeRefresh
+        return HttpResponse.json(renewed)
+      }),
+    )
+
+    const results = Promise.allSettled([
+      client.get<{ id: string }>('/api/session-resource/one/'),
+      client.get<{ id: string }>('/api/session-resource/two/'),
+    ])
+    try {
+      await waitFor(() => {
+        expect(refreshRequests).toHaveBeenCalledWith({ refresh: 'original-refresh' })
+        expect(requestedTokens).toEqual(['Bearer expired-access', 'Bearer expired-access'])
+      })
+    } finally {
+      finishRefresh()
+      await results
+    }
+    const responses = await results
+    expect(responses.map(response => response.status === 'fulfilled' ? response.value.data : response.reason))
+      .toEqual([{ id: 'one' }, { id: 'two' }])
+    expect(refreshRequests).toHaveBeenCalledTimes(1)
+    expect(requestedTokens.slice(2)).toEqual(['Bearer renewed-access', 'Bearer renewed-access'])
+    expect(localStorage.getItem('tokens')).toBe(JSON.stringify(renewed))
+  })
+
+  it('clears the session and surfaces the reason when the refresh is rejected', async () => {
+    server.use(
+      http.get(`${apiBaseUrl}/api/session-resource/`, () =>
+        HttpResponse.json({ detail: 'Access expired' }, { status: 401 })),
+      http.post(`${apiBaseUrl}/api/token/refresh/`, () =>
+        HttpResponse.json({ detail: 'Session was revoked' }, { status: 403 })),
+    )
+    const originalUrl = window.location.href
+    window.history.replaceState(null, '', '/login')
+    try {
+      await expect(client.get('/api/session-resource/')).rejects.toEqual({
+        status: 403, message: 'Session was revoked',
+      })
+      expect(localStorage.getItem('tokens')).toBeNull()
+    } finally {
+      window.history.replaceState(null, '', originalUrl)
+    }
   })
 })
