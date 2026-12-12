@@ -2,7 +2,8 @@ import { http } from '../lib/http'
 import type {
   AccountsPayable, AccountsReceivable, Expense, ExpenseCategory,
   DashboardKPIs, IncomeStatement, BalanceSheet, CashFlow, ExpenseSummary,
-  CashTransaction, CashTransactionCreate,
+  FinanceCutoff, FinanceScopeOptions, RecapFilters, RecapListing,
+  FinanceCashAccount, FinanceSubcategory, RecapRow, RecapWrite,
 } from '../types/finance'
 import type { PaginatedResponse } from '../types/inventory'
 
@@ -48,14 +49,34 @@ export const getBalanceSheet = (params: { company_id: string; as_of_date: string
 export const getCashFlow = (params: { company_id: string; start_date: string; end_date: string }): Promise<CashFlow> =>
   http.get<CashFlow>('/reports/cash-flow/', { params })
 
-export const getCashTransactions = (params?: Record<string, string | number>): Promise<PaginatedResponse<CashTransaction>> =>
-  http.get<PaginatedResponse<CashTransaction>>('/cash-transactions/', { params })
+export const getFinanceScopeOptions = () => http.get<FinanceScopeOptions>('/finance/scopes/')
 
-export const createCashTransaction = (data: CashTransactionCreate): Promise<CashTransaction> =>
-  http.post<CashTransaction>('/cash-transactions/', data)
+export const getFinanceCutoff = () => http.get<FinanceCutoff>('/finance/cutoff/')
 
-export const updateCashTransaction = (id: string, data: Partial<CashTransactionCreate>): Promise<CashTransaction> =>
-  http.patch<CashTransaction>(`/cash-transactions/${id}/`, data)
+export const getRecap = (params: RecapFilters) => http.get<RecapListing>('/finance/recap/', { params })
 
-export const deleteCashTransaction = (id: string): Promise<unknown> =>
-  http.delete(`/cash-transactions/${id}/`)
+async function listFinanceOptions<T>(path: string, params?: Record<string, string | undefined>) {
+  const results: T[] = []
+  for (let page = 1; ; page += 1) {
+    const response = await http.get<PaginatedResponse<T>>(path, { params: { ...params, page } })
+    results.push(...response.results)
+    if (!response.next) return results
+  }
+}
+
+export const getFinanceCashAccounts = (entity?: string) =>
+  listFinanceOptions<FinanceCashAccount>('/finance/cash-accounts/', { entity })
+
+export const getFinanceSubcategories = () =>
+  listFinanceOptions<FinanceSubcategory>('/finance/subcategories/')
+
+export const getFinanceOpenings = (entity: string) =>
+  http.get<{ has_openings: boolean }>('/finance/openings/', { params: { entity } })
+
+export const createRecap = (payload: RecapWrite) => http.post<RecapRow>('/finance/recap/', payload)
+
+export const updateRecap = (id: string, payload: Partial<RecapWrite>) =>
+  http.patch<RecapRow>(`/finance/recap/${id}/`, payload)
+
+export const createFinanceSubcategory = (payload: Pick<FinanceSubcategory, 'category' | 'name'>) =>
+  http.post<FinanceSubcategory>('/finance/subcategories/', payload)

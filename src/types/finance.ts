@@ -107,36 +107,91 @@ export interface ExpenseSummary {
   count: number
 }
 
-export type TransactionType = 'INFLOW' | 'OUTFLOW'
+export type FinanceScope = 'company' | `brand:${string}` | `entity:${string}`
 
-export type TransactionCategory =
-  | 'SALES_SETTLEMENT'
-  | 'EQUITY_INJECTION'
-  | 'FOUNDER_LOAN'
-  | 'BANK_INTEREST'
-  | 'SUPPLIER_REFUND'
-  | 'OTHER_INCOME'
-  | 'OTHER_EXPENSE'
-
-export interface CashTransaction {
+interface FinanceScopeOption {
   id: string
-  transaction_date: string
-  description: string
-  amount: number
-  transaction_type: TransactionType
-  category: TransactionCategory
-  reference_number: string
-  note: string
-  cdate: string
-  udate: string
+  name: string
 }
 
-export interface CashTransactionCreate {
-  transaction_date: string
-  description: string
-  amount: number
-  transaction_type: TransactionType
-  category: TransactionCategory
-  reference_number?: string
-  note?: string
+export interface FinanceScopeOptions {
+  brands: FinanceScopeOption[]
+  entities: (FinanceScopeOption & { brand_id: string })[]
+}
+
+export interface FinanceCutoff {
+  cutoff_day: number
+  cutoff_time: string
+}
+
+export interface RecapFilters {
+  scope: FinanceScope
+  period: string
+  page?: number
+  date_from?: string
+  date_to?: string
+  account?: string
+  category?: string
+  subcategory?: string
+  direction?: string
+}
+
+export interface RecapPeriodStatus {
+  entity: string
+  status: 'OPEN' | 'CLOSED'
+  closed_at: string | null
+}
+
+export interface RecapRow {
+  id: string
+  cash_account: string
+  occurred_at: string
+  category: string
+  report_line: string | null
+  subcategory: string | null
+  subcategory_name: string | null
+  label: string
+  direction: 'IN' | 'OUT'
+  amount: `${number}`
+  is_system: boolean
+  transfer_pair: string | null
+  balance?: `${number}`
+}
+
+export interface RecapListing {
+  count: number
+  next: string | null
+  previous: string | null
+  results: RecapRow[]
+  scope: FinanceScope
+  period: { start: string; end: string }
+  statuses: RecapPeriodStatus[]
+  totals: { in: `${number}`; out: `${number}` }
+  opening: `${number}` | null
+  closing: `${number}` | null
+}
+
+export interface FinanceCashAccount {
+  id: string
+  name: string
+  business_entity_id: string
+  is_active: boolean
+}
+
+export interface FinanceSubcategory {
+  id: string
+  category: string
+  name: string
+  is_active: boolean
+}
+
+export interface RecapWrite {
+  cash_account: string
+  occurred_at: string
+  category: string
+  subcategory?: string
+  label: string
+  direction?: 'IN' | 'OUT'
+  amount: string
+  to_account?: string
 }

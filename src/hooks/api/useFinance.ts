@@ -5,16 +5,13 @@ import {
   getAccountsPayable, recordPayment,
   getAccountsReceivable, settleReceivable,
   getDashboardKPIs, getIncomeStatement, getBalanceSheet, getCashFlow,
-  getCashTransactions, createCashTransaction, updateCashTransaction, deleteCashTransaction,
 } from '../../api/finance'
-import type { CashTransactionCreate } from '../../types/finance'
 import { useAuth } from '../../contexts/AuthContext'
 import {
   expenseKeys,
   expenseCategoryKeys,
   accountsPayableKeys,
   accountsReceivableKeys,
-  cashTransactionKeys,
   dashboardKpiKeys,
   incomeStatementKeys,
   balanceSheetKeys,
@@ -25,7 +22,7 @@ const DEFAULT_COMPANY = import.meta.env.VITE_DEFAULT_COMPANY_ID || ''
 
 // staleTime tiers
 const STALE_REFERENCE = 1000 * 60 * 10  // 10 min — expense categories (reference data)
-const STALE_VOLATILE = 0                  // always fresh — report aggregates, cash transactions
+const STALE_VOLATILE = 0                  // always fresh — report aggregates
 
 export const useExpenses = (params: Record<string, string | number> = {}) => {
   const { user } = useAuth()
@@ -147,37 +144,5 @@ export const useCashFlow = (startDate: string, endDate: string) => {
     queryFn: () => getCashFlow({ company_id: companyId, start_date: startDate, end_date: endDate }),
     enabled: !!startDate && !!endDate && !!companyId,
     staleTime: STALE_VOLATILE,
-  })
-}
-
-export const useCashTransactions = (params: Record<string, string | number> = {}) =>
-  useQuery({
-    queryKey: cashTransactionKeys.list(params),
-    queryFn: () => getCashTransactions({ page_size: 200, ...params }),
-    staleTime: STALE_VOLATILE,
-  })
-
-export const useCreateCashTransaction = () => {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (data: CashTransactionCreate) => createCashTransaction(data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: cashTransactionKeys.lists() }),
-  })
-}
-
-export const useUpdateCashTransaction = () => {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<CashTransactionCreate> }) =>
-      updateCashTransaction(id, data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: cashTransactionKeys.lists() }),
-  })
-}
-
-export const useDeleteCashTransaction = () => {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (id: string) => deleteCashTransaction(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: cashTransactionKeys.lists() }),
   })
 }
