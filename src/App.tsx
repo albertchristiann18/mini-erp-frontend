@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AuthProvider } from './contexts/AuthProvider'
 import { ThemeProvider } from './contexts/ThemeProvider'
@@ -33,7 +33,7 @@ const ExpensesPage = lazy(() => import('./pages/finance/ExpensesPage'))
 const AccountsPayablePage = lazy(() => import('./pages/finance/AccountsPayablePage'))
 const AccountsReceivablePage = lazy(() => import('./pages/finance/AccountsReceivablePage'))
 const ReportsPage = lazy(() => import('./pages/finance/ReportsPage'))
-const CashTransactionsPage = lazy(() => import('./pages/finance/CashTransactionsPage'))
+const RecapPage = lazy(() => import('./pages/finance/RecapPage'))
 const MarketplaceSettingsPage = lazy(() => import('./pages/marketplace/MarketplaceSettingsPage'))
 const ShopeeSettingsPage = lazy(() => import('./pages/marketplace/shopee/ShopeeSettingsPage'))
 const ShopeeWebhookLogPage = lazy(() => import('./pages/marketplace/shopee/ShopeeWebhookLogPage'))
@@ -56,6 +56,11 @@ const Loading = () => (
     Loading...
   </div>
 )
+
+function LegacyCashTransactionsRedirect() {
+  const { search } = useLocation()
+  return <Navigate to={{ pathname: '/finance/recap', search }} replace />
+}
 
 export default function App() {
   return (
@@ -105,10 +110,8 @@ export default function App() {
                     <Route path="payable" element={<Suspense fallback={<Loading />}><AccountsPayablePage /></Suspense>} />
                     <Route path="receivable" element={<Suspense fallback={<Loading />}><AccountsReceivablePage /></Suspense>} />
                     <Route path="reports" element={<Suspense fallback={<Loading />}><ReportsPage /></Suspense>} />
-                    <Route
-                      path="cash-transactions"
-                      element={<Suspense fallback={<Loading />}><CashTransactionsPage /></Suspense>}
-                    />
+                    <Route path="cash-transactions" element={<LegacyCashTransactionsRedirect />} />
+                    <Route path="recap" element={<Suspense fallback={<Loading />}><RecapPage /></Suspense>} />
                   </Route>
                   <Route path="marketplace">
                     <Route path="settings" element={<Suspense fallback={<Loading />}><MarketplaceSettingsPage /></Suspense>} />
