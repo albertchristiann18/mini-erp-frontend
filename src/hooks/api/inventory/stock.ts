@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import type { ApiError } from '../../../lib/errors'
 import {
-  getProductVariantStocks, getStockMovements, getStockClosingReport, bulkUpdateInventory, adjustStock, getAvgSales, getInventorySummary,
+  getProductVariantStocks, getStockMovements, getStockClosingReport, adjustStock, getAvgSales, getInventorySummary,
 } from '../../../api/inventory'
 import type { BulkUpdateResult } from '../../../api/inventory'
 import type { InventorySummaryResponse, StockClosingRow } from '../../../types/inventory'
@@ -50,22 +50,14 @@ export const useStockClosingReport = (month: string, warehouseId: string) =>
 
 // ─── Bulk Ops ─────────────────────────────────────────────────────────────────
 
-export const useBulkUpdateInventory = () => {
-  const qc = useQueryClient()
-  return useMutation<BulkUpdateResult, unknown, Parameters<typeof bulkUpdateInventory>[0]>({
-    mutationFn: (updates) => bulkUpdateInventory(updates),
-    onSuccess: () => qc.invalidateQueries({ queryKey: stockMovementKeys.all() }),
-  })
-}
-
 export const useAdjustStock = () => {
   const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (data: Parameters<typeof adjustStock>[0]) => adjustStock(data),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: productVariantStockKeys.all() })
-      qc.invalidateQueries({ queryKey: warehouseKeys.all() })
-    },
+  return useMutation<BulkUpdateResult, ApiError, Parameters<typeof adjustStock>[0]>({
+    mutationFn: adjustStock,
+    onSuccess: () => Promise.all(
+      [productVariantStockKeys, warehouseKeys, stockMovementKeys, inventorySummaryKeys]
+        .map(keys => qc.invalidateQueries({ queryKey: keys.all() })),
+    ),
   })
 }
 

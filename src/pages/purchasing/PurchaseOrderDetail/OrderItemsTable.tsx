@@ -215,7 +215,7 @@ export function OrderItemsTable({
                         </td>
                         <td className="px-3 py-1.5 whitespace-nowrap font-medium text-violet-600">{recommendedQty !== null ? recommendedQty : '∞'}</td>
                         <td className="px-3 py-1.5 whitespace-nowrap">{isDetailEditable('ordered_qty') ? <Input type="number" className="h-7 w-14 text-xs" value={rowChanges.ordered_qty ?? String(item.ordered_qty)} onChange={e => onSetDetailField(item.id, 'ordered_qty', e.target.value)} /> : item.ordered_qty}</td>
-                        <td className="px-3 py-1.5 whitespace-nowrap">{isDetailEditable('received_qty') ? <Input type="number" className="h-7 w-14 text-xs" value={rowChanges.received_qty ?? String(item.received_qty ?? '')} onChange={e => onSetDetailField(item.id, 'received_qty', e.target.value)} /> : (item.received_qty ?? '—')}</td>
+                        <td className="px-3 py-1.5 whitespace-nowrap">{isDetailEditable('received_qty') ? <Input aria-label={`Received qty for ${item.product_variant_name}`} type="number" className="h-7 w-14 text-xs" value={rowChanges.received_qty ?? String(item.received_qty ?? '')} onChange={e => onSetDetailField(item.id, 'received_qty', e.target.value)} /> : (item.received_qty ?? '—')}</td>
                         <td className="px-3 py-1.5 whitespace-nowrap text-muted-foreground">{soh}</td>
                         <td className="px-3 py-1.5 whitespace-nowrap text-blue-600">{incoming}</td>
                         <td className="px-3 py-1.5 whitespace-nowrap font-medium">{upcoming}</td>

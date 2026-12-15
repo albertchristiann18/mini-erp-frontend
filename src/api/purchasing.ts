@@ -16,6 +16,10 @@ export const updatePurchaseOrder = (id: string, data: Record<string, unknown>) =
   if (hasFile) {
     const form = new FormData()
     for (const [key, value] of Object.entries(data)) {
+      if (key === 'buying_entity_id' && value === null) {
+        form.append(key, '')
+        continue
+      }
       if (value === null || value === undefined) continue
       if (value instanceof File) form.append(key, value)
       else if (Array.isArray(value) || typeof value === 'object') form.append(key, JSON.stringify(value))

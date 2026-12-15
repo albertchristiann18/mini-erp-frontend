@@ -9,16 +9,16 @@ vi.mock('../../../hooks/api/inventory', () => ({
   useProductVariantStocks: vi.fn(),
   useWarehouses: vi.fn(),
   useAdjustStock: vi.fn(),
+  useInventorySummary: vi.fn(() => ({ data: { products: [] } })),
   useProductVariants: vi.fn(),
   useAllVariants: vi.fn(),
-  useBulkUpdateInventory: vi.fn(),
 }))
 
 vi.mock('../../../contexts/AuthContext', () => ({
   useAuth: vi.fn(),
 }))
 
-import { useProductVariantStocks, useWarehouses, useAdjustStock, useProductVariants, useAllVariants, useBulkUpdateInventory } from '../../../hooks/api/inventory'
+import { useProductVariantStocks, useWarehouses, useAdjustStock, useProductVariants, useAllVariants, useInventorySummary } from '../../../hooks/api/inventory'
 import { useAuth } from '../../../contexts/AuthContext'
 
 beforeAll(() => {
@@ -73,7 +73,6 @@ it('renders "Bulk Update" button (not "Bulk Import")', () => {
   vi.mocked(useAdjustStock).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
   vi.mocked(useProductVariants).mockReturnValue(hookResult(mockProductVariants))
   vi.mocked(useAllVariants).mockReturnValue(hookResult(mockProductVariants))
-  vi.mocked(useBulkUpdateInventory).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
   renderPage()
   expect(screen.getByRole('button', { name: /bulk update/i })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /bulk import/i })).not.toBeInTheDocument()
@@ -100,6 +99,27 @@ async function openBulkEditModal() {
   await userEvent.click(screen.getByRole('button', { name: /bulk edit stock/i }))
 }
 
+it('prefills the latest unit cost and saves an increase as a costed adjustment', async () => {
+  vi.mocked(useAuth).mockReturnValue(mockAuth as never)
+  vi.mocked(useProductVariantStocks).mockReturnValue(hookResult(mockStockWithVariants))
+  vi.mocked(useWarehouses).mockReturnValue(hookResult(mockWarehouses))
+  vi.mocked(useInventorySummary).mockReturnValueOnce(hookResult({
+    products: [{ variants: [{ variant_id: 'v1', latest_layer_unit_cost: '20.25' }] }],
+  })).mockReturnValue(hookResult({ products: [{ variants: [{ variant_id: 'v1', latest_layer_unit_cost: '20.25' }] }] }))
+  const save = vi.fn().mockResolvedValue({ results: [{ variant_id: 'v1' }], errors: [], summary: { successful: 1, failed: 0 } })
+  vi.mocked(useAdjustStock).mockReturnValue({ mutateAsync: save, isPending: false } as never)
+  renderPage()
+
+  await selectWarehouse('Warehouse A')
+  const row = within(screen.getByText('RS-001').closest('tr')!)
+  await userEvent.type(row.getByPlaceholderText('Qty'), '2')
+  await userEvent.click(row.getByTitle('Add'))
+  expect(row.getByLabelText('Unit Cost (IDR)')).toHaveValue(20.25)
+  await userEvent.click(row.getByRole('button', { name: 'Save' }))
+
+  expect(save).toHaveBeenCalledWith([{ variant_id: 'v1', warehouse_id: 'w1', type: 'add', qty: 2, unit_cost: '20.25' }])
+})
+
 it('BulkEditModal shows "Show ▼" toggle and the list is hidden by default', async () => {
   vi.mocked(useAuth).mockReturnValue(mockAuth as never)
   vi.mocked(useProductVariantStocks).mockReturnValue(hookResult(mockStockWithVariants))
@@ -107,7 +127,6 @@ it('BulkEditModal shows "Show ▼" toggle and the list is hidden by default', as
   vi.mocked(useAdjustStock).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
   vi.mocked(useProductVariants).mockReturnValue(hookResult(mockProductVariants))
   vi.mocked(useAllVariants).mockReturnValue(hookResult(mockProductVariants))
-  vi.mocked(useBulkUpdateInventory).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
   renderPage()
 
   await openBulkEditModal()
@@ -125,7 +144,6 @@ it('BulkEditModal clicking the toggle reveals the variant list with current stoc
   vi.mocked(useAdjustStock).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
   vi.mocked(useProductVariants).mockReturnValue(hookResult(mockProductVariants))
   vi.mocked(useAllVariants).mockReturnValue(hookResult(mockProductVariants))
-  vi.mocked(useBulkUpdateInventory).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
   renderPage()
 
   await openBulkEditModal()
@@ -145,7 +163,6 @@ it('BulkEditModal when qty entered shows current → new stock arrows', async ()
   vi.mocked(useAdjustStock).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
   vi.mocked(useProductVariants).mockReturnValue(hookResult(mockProductVariants))
   vi.mocked(useAllVariants).mockReturnValue(hookResult(mockProductVariants))
-  vi.mocked(useBulkUpdateInventory).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
   renderPage()
 
   await openBulkEditModal()
@@ -167,7 +184,6 @@ it('BulkEditModal old standalone preview section is gone', async () => {
   vi.mocked(useAdjustStock).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
   vi.mocked(useProductVariants).mockReturnValue(hookResult(mockProductVariants))
   vi.mocked(useAllVariants).mockReturnValue(hookResult(mockProductVariants))
-  vi.mocked(useBulkUpdateInventory).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
   renderPage()
 
   await openBulkEditModal()
@@ -184,7 +200,6 @@ describe('inline +/−/= buttons', () => {
     vi.mocked(useAdjustStock).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
     vi.mocked(useProductVariants).mockReturnValue(hookResult(mockProductVariants))
     vi.mocked(useAllVariants).mockReturnValue(hookResult(mockProductVariants))
-    vi.mocked(useBulkUpdateInventory).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
   }
 
   // Helper: get the first variant row (scoped context)
@@ -350,7 +365,6 @@ it('shows error state with message and retry button when stock fetch fails', asy
   vi.mocked(useAdjustStock).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
   vi.mocked(useProductVariants).mockReturnValue(hookResult(mockProductVariants))
   vi.mocked(useAllVariants).mockReturnValue(hookResult(mockProductVariants))
-  vi.mocked(useBulkUpdateInventory).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
   renderPage()
 
   expect(screen.getByRole('alert')).toBeInTheDocument()
@@ -368,7 +382,6 @@ it('has "All Warehouses" as the first SelectItem in the warehouse dropdown', asy
   vi.mocked(useAdjustStock).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
   vi.mocked(useProductVariants).mockReturnValue(hookResult(mockProductVariants))
   vi.mocked(useAllVariants).mockReturnValue(hookResult(mockProductVariants))
-  vi.mocked(useBulkUpdateInventory).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
   renderPage()
 
   const warehouseTrigger = screen.getByRole('combobox')

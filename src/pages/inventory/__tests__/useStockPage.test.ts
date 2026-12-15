@@ -13,10 +13,10 @@ import { toast } from '../../../lib/toast'
 vi.mock('../../../hooks/api/inventory', () => ({
   useProductVariantStocks: vi.fn(),
   useWarehouses: vi.fn(),
+  useInventorySummary: () => ({ data: undefined }),
   useAdjustStock: vi.fn(),
   useProductVariants: vi.fn(),
   useAllVariants: vi.fn(),
-  useBulkUpdateInventory: vi.fn(),
 }))
 
 vi.mock('../../../contexts/AuthContext', () => ({
@@ -219,15 +219,16 @@ describe('saveChanges', () => {
       result.current.setSelectedWarehouse('w1')
       result.current.stageChange(mockVariant, 'add')
       result.current.setRowInputs(prev => ({ ...prev, 'v1': '5' }))
+      result.current.setCost('v1', { unit_cost: '10.00' })
     })
 
     await act(async () => {
       await result.current.saveChanges(['v1'])
     })
 
-    expect(mutateAsync).toHaveBeenCalledWith(
-      expect.objectContaining({ variant_id: 'v1', warehouse_id: 'w1', type: 'add', qty: 5 }),
-    )
+    expect(mutateAsync).toHaveBeenCalledWith([
+      { variant_id: 'v1', warehouse_id: 'w1', type: 'add', qty: 5, unit_cost: '10.00' },
+    ])
   })
 
   it('calls adjustMutation.mutateAsync for pending (bulk-edit) staged change', async () => {
@@ -239,15 +240,18 @@ describe('saveChanges', () => {
       result.current.setSelectedWarehouse('w1')
       result.current.toggleSelect('v1')
     })
-    act(() => { result.current.applyBulkEdit('min', 2) })
+    act(() => {
+      result.current.applyBulkEdit('min', 2)
+      result.current.setCost('v1', { reason: 'adjustment' })
+    })
 
     await act(async () => {
       await result.current.saveChanges(['v1'])
     })
 
-    expect(mutateAsync).toHaveBeenCalledWith(
-      expect.objectContaining({ variant_id: 'v1', warehouse_id: 'w1', type: 'min', qty: 2 }),
-    )
+    expect(mutateAsync).toHaveBeenCalledWith([
+      { variant_id: 'v1', warehouse_id: 'w1', type: 'min', qty: 2, reason: 'adjustment' },
+    ])
   })
 
   it('clears staged state after save succeeds', async () => {
@@ -258,6 +262,7 @@ describe('saveChanges', () => {
       result.current.setSelectedWarehouse('w1')
       result.current.stageChange(mockVariant, 'add')
       result.current.setRowInputs(prev => ({ ...prev, 'v1': '5' }))
+      result.current.setCost('v1', { unit_cost: '10.00' })
     })
 
     await act(async () => {

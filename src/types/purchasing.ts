@@ -20,6 +20,8 @@ export interface PurchaseOrderDetail {
   product_photo_url: string | null
   ordered_qty: number
   received_qty: number | null
+  updated_qty?: number
+  received_date?: string | null
   unit_price_foreign: string | null
   unit_price_base: number | null
   discounted_unit_price_foreign: string | null
@@ -51,6 +53,7 @@ export interface PurchaseOrder {
   warehouse: string
   warehouse_name: string
   company_name: string
+  buying_entity_id?: string | null
   purchase_order_number: string
   status: POStatus
   supplier_name: string | null
@@ -68,6 +71,7 @@ export interface PurchaseOrder {
   weight: string | null
   shipping_fee_per_cbm: number | null
   shipping_fee: number | null
+  actual_shipping_fee?: string | null
   total_ordered_qty: number
   total_received_qty: number
   total_item_amount: number | null

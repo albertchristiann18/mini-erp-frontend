@@ -13,8 +13,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { Loading, ErrorState, Empty } from '../../../components/ui/queryPrimitives'
 import type { ApiError } from '../../../lib/errors'
 import type { ProductVariantStock } from '../../../types/inventory'
-import type { PendingChange, AdjustType } from '../../../hooks/inventory/stockHelpers'
-import { computePreview, formatAdjustment } from '../../../hooks/inventory/stockHelpers'
+import type { PendingChange, AdjustType, StockCostInput, indexStockSummary } from '../../../hooks/inventory/stockHelpers'
+import { adjustmentDelta, computePreview, formatAdjustment, stockCostFields } from '../../../hooks/inventory/stockHelpers'
+import { StockCostFields } from './StockCostFields'
 
 export interface StockTableProps {
   canEdit: boolean
@@ -26,6 +27,9 @@ export interface StockTableProps {
   pending: Record<string, PendingChange>
   rowInputs: Record<string, string>
   rowTypes: Record<string, AdjustType>
+  costs: Record<string, StockCostInput>
+  stockSummaryByVariant: ReturnType<typeof indexStockSummary>
+  onSetCost: (id: string, cost: StockCostInput) => void
   selected: Set<string>
   allOnPageSelected: boolean
   adjustIsPending: boolean
@@ -47,6 +51,9 @@ export function StockTable({
   pending,
   rowInputs,
   rowTypes,
+  costs,
+  stockSummaryByVariant,
+  onSetCost,
   selected,
   allOnPageSelected,
   adjustIsPending,
@@ -114,6 +121,9 @@ export function StockTable({
               pending={pending}
               rowInputs={rowInputs}
               rowTypes={rowTypes}
+              cost={costs[v.id] ?? {}}
+              latestCost={stockSummaryByVariant.get(v.id)?.latest_layer_unit_cost}
+              onSetCost={onSetCost}
               selected={selected}
               adjustIsPending={adjustIsPending}
               onToggleSelect={onToggleSelect}
@@ -137,6 +147,9 @@ interface StockRowProps {
   pending: Record<string, PendingChange>
   rowInputs: Record<string, string>
   rowTypes: Record<string, AdjustType>
+  cost: StockCostInput
+  latestCost?: string | null
+  onSetCost: (id: string, cost: StockCostInput) => void
   selected: Set<string>
   adjustIsPending: boolean
   onToggleSelect: (id: string) => void
@@ -152,6 +165,9 @@ function StockRow({
   pending,
   rowInputs,
   rowTypes,
+  cost,
+  latestCost,
+  onSetCost,
   selected,
   adjustIsPending,
   onToggleSelect,
@@ -164,6 +180,10 @@ function StockRow({
   const lockedType = rowTypes[v.id]
   const hasPending = !!pending[v.id]
   const isSelected = selected.has(v.id)
+  const type = lockedType ?? pending[v.id]?.type
+  const qty = hasLockedType ? Number(rowInputs[v.id]?.trim() || NaN) : pending[v.id]?.qty
+  const validQty = qty !== undefined && Number.isInteger(qty) && qty >= 0
+  const delta = type && validQty ? adjustmentDelta(type, qty, v.physical_qty) : 0
 
   const previewQty = hasLockedType ? (() => {
     const inputVal = rowInputs[v.id]
@@ -261,6 +281,7 @@ function StockRow({
                 </Button>
               </div>
             )}
+            <StockCostFields delta={delta} value={cost} latestCost={latestCost} onChange={input => onSetCost(v.id, input)} />
           </TableCell>
 
           <TableCell className="text-center tabular-nums">
@@ -279,7 +300,7 @@ function StockRow({
                 <>
                   <Button size="sm" className="h-7 text-xs"
                           onClick={() => onSave([v.id])}
-                          disabled={adjustIsPending || (hasLockedType && (isNaN(parseInt(rowInputs[v.id] ?? '')) || parseInt(rowInputs[v.id] ?? '') < 0))}>
+                          disabled={adjustIsPending || !validQty || !stockCostFields(delta, cost, latestCost)}>
                     <Save className="h-3 w-3 mr-1" /> Save
                   </Button>
                   <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => onUnstage(v.id)}>

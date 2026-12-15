@@ -9,12 +9,12 @@
  * Components receive a view-model slice + callbacks; they never call api/ directly.
  */
 import { useState, useEffect } from 'react'
-import { useProductVariantStocks, useWarehouses, useAdjustStock } from '../api/inventory'
+import { useProductVariantStocks, useWarehouses, useAdjustStock, useInventorySummary } from '../api/inventory'
 import { useAuth } from '../../contexts/AuthContext'
 import { toast } from '../../lib/toast'
 import type { ProductVariantStock, Warehouse, PaginatedResponse } from '../../types/inventory'
 import type { ApiError } from '../../lib/errors'
-import { type AdjustType, type PendingChange, computePreview } from './stockHelpers'
+import { type AdjustType, type PendingChange, type StockCostInput, computePreview, indexStockSummary, costedStockUpdate, stockAdjustmentError } from './stockHelpers'
 
 export type { AdjustType, PendingChange }
 export { computePreview }
@@ -47,6 +47,10 @@ export interface UseStockPageResult {
   pending: Record<string, PendingChange>
   rowInputs: Record<string, string>
   rowTypes: Record<string, AdjustType>
+  costs: Record<string, StockCostInput>
+  stockSummaryByVariant: ReturnType<typeof indexStockSummary>
+  stockSummaryQuery: ReturnType<typeof useInventorySummary>
+  setCost: (id: string, cost: StockCostInput) => void
   setRowInputs: React.Dispatch<React.SetStateAction<Record<string, string>>>
   stageChange: (v: ProductVariantStock, type: AdjustType) => void
   unstage: (variantId: string) => void
@@ -89,6 +93,7 @@ export function useStockPage(): UseStockPageResult {
   const [pending, setPending] = useState<Record<string, PendingChange>>({})
   const [rowInputs, setRowInputs] = useState<Record<string, string>>({})
   const [rowTypes, setRowTypes] = useState<Record<string, AdjustType>>({})
+  const [costs, setCosts] = useState<Record<string, StockCostInput>>({})
   const [selected, setSelected] = useState<Set<string>>(new Set())
 
   const commitSearch = () => {
@@ -114,6 +119,9 @@ export function useStockPage(): UseStockPageResult {
 
   const { data, isLoading, isError, error, refetch } = useProductVariantStocks(params)
   const adjustMutation = useAdjustStock()
+  const stockSummaryQuery = useInventorySummary()
+  const stockSummaryByVariant = indexStockSummary(stockSummaryQuery.data)
+  const setCost = (id: string, cost: StockCostInput) => setCosts(prev => ({ ...prev, [id]: cost }))
 
   const totalPages = data ? Math.ceil(data.count / 20) : 1
   const canEdit = !!selectedWarehouse
@@ -128,9 +136,10 @@ export function useStockPage(): UseStockPageResult {
     setPending(prev => { const n = { ...prev }; delete n[variantId]; return n })
     setRowInputs(prev => { const n = { ...prev }; delete n[variantId]; return n })
     setRowTypes(prev => { const n = { ...prev }; delete n[variantId]; return n })
+    setCosts(prev => { const n = { ...prev }; delete n[variantId]; return n })
   }
 
-  const clearAll = () => { setPending({}); setRowInputs({}); setRowTypes({}); setSelected(new Set()) }
+  const clearAll = () => { setPending({}); setRowInputs({}); setRowTypes({}); setCosts({}); setSelected(new Set()) }
 
   // Apply bulk edit from modal — stages changes for all selected variants
   const applyBulkEdit = (type: AdjustType, qty: number) => {
@@ -153,29 +162,29 @@ export function useStockPage(): UseStockPageResult {
     const toSave = variantIds.filter(id => rowTypes[id] !== undefined || pending[id])
     if (toSave.length === 0) { toast.error('No staged changes to save'); return }
 
-    let ok = 0, fail = 0
-    for (const id of toSave) {
-      try {
-        if (rowTypes[id] !== undefined) {
-          const qty = parseInt(rowInputs[id] ?? '')
-          if (isNaN(qty) || qty < 0) { fail++; continue }
-          await adjustMutation.mutateAsync({ variant_id: id, warehouse_id: selectedWarehouse, type: rowTypes[id], qty })
-        } else if (pending[id]) {
-          const c = pending[id]
-          await adjustMutation.mutateAsync({ variant_id: c.variantId, warehouse_id: selectedWarehouse, type: c.type, qty: c.qty })
-        }
-        ok++
-      } catch { fail++ }
+    const updates = toSave.map(id => {
+      const variant = stockSummaryByVariant.get(id)
+      const current = data?.results.find(row => row.id === id)?.physical_qty
+        ?? variant?.warehouse_stocks?.[selectedWarehouse] ?? pending[id]?.currentQty
+      if (current === undefined) return undefined
+      const inline = rowTypes[id] !== undefined
+      const type = inline ? rowTypes[id] : pending[id].type
+      const qty = inline ? Number(rowInputs[id]?.trim() || NaN) : pending[id].qty
+      return costedStockUpdate({ variant_id: id, warehouse_id: selectedWarehouse, type, qty },
+        current, costs[id] ?? {}, variant?.latest_layer_unit_cost)
+    })
+    if (!updates.every(update => update !== undefined)) {
+      toast.error('Enter a whole quantity and complete the unit cost or reduction reason for each change.')
+      return
     }
-
-    if (ok > 0) toast.success(`Saved ${ok} change${ok > 1 ? 's' : ''}`)
-    if (fail > 0) toast.error(`${fail} change${fail > 1 ? 's' : ''} failed`)
-
-    setRowTypes(prev => { const n = { ...prev }; toSave.forEach(id => delete n[id]); return n })
-    setPending(prev => { const n = { ...prev }; toSave.forEach(id => delete n[id]); return n })
-    setRowInputs(prev => { const n = { ...prev }; toSave.forEach(id => delete n[id]); return n })
-    setSelected(prev => { const n = new Set(prev); toSave.forEach(id => n.delete(id)); return n })
-    refetch()
+    try {
+      await adjustMutation.mutateAsync(updates)
+      toast.success(`Saved ${updates.length} change${updates.length > 1 ? 's' : ''}`)
+      toSave.forEach(unstage)
+      setSelected(prev => { const next = new Set(prev); toSave.forEach(id => next.delete(id)); return next })
+    } catch (error) {
+      toast.error(stockAdjustmentError(error))
+    }
   }
 
   // ── selection ─────────────────────────────────────────────────────────────────
@@ -225,6 +234,10 @@ export function useStockPage(): UseStockPageResult {
     pending,
     rowInputs,
     rowTypes,
+    costs,
+    stockSummaryByVariant,
+    stockSummaryQuery,
+    setCost,
     setRowInputs,
     stageChange,
     unstage,

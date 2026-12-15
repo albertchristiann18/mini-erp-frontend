@@ -1,4 +1,5 @@
 import { http } from '../lib/http'
+import type { StockAdjustment } from '../types/inventory'
 import type { AvgSalesResult, Product, ProductVariant, ProductVariantStock, Warehouse, StockMovement, StockClosingRow, Category, PaginatedResponse, InventorySummaryResponse, Supplier, ProductSupplier, CompanyMarketplace, BusinessEntity, ProductBusinessEntity } from '../types/inventory'
 
 export const getCategories = (params?: Record<string, string | number>): Promise<PaginatedResponse<Category>> =>
@@ -98,13 +99,6 @@ export interface BulkCreateResult {
 export const bulkCreateProducts = (data: unknown[]): Promise<BulkCreateResult> =>
   http.post<BulkCreateResult>('/product/bulk_create/', data)
 
-export interface InventoryUpdate {
-  variant_id: string
-  warehouse_id: string
-  qty: number
-  type: 'replace' | 'add' | 'min'
-}
-
 export interface BulkUpdateResult {
   summary: {
     successful: number
@@ -112,11 +106,8 @@ export interface BulkUpdateResult {
   }
 }
 
-export const bulkUpdateInventory = (updates: InventoryUpdate[]): Promise<BulkUpdateResult> =>
-  http.post<BulkUpdateResult>('/inventory/bulk_update/', updates)
-
-export const adjustStock = (data: { variant_id: string; warehouse_id: string; type: 'add' | 'min' | 'set'; qty: number }): Promise<unknown> =>
-  http.post('/inventory/adjust/', data)
+export const adjustStock = (updates: StockAdjustment[]): Promise<BulkUpdateResult> =>
+  http.post<BulkUpdateResult>('/inventory/adjust-costed/', updates)
 
 export const getAvgSales = (variantIds: string[], days: number): Promise<AvgSalesResult> =>
   http.get<AvgSalesResult>('/avg-sales/', {

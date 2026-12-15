@@ -6,6 +6,7 @@
  */
 import { useStockPage } from '../../hooks/inventory/useStockPage'
 import { Pagination } from '../../components/Pagination'
+import { ErrorState, Loading } from '../../components/ui/queryPrimitives'
 import { BulkEditModal, StockToolbar, SelectionActionBar, StockTable } from './Stock'
 
 export default function StockPage() {
@@ -28,6 +29,10 @@ export default function StockPage() {
     pending,
     rowInputs,
     rowTypes,
+    costs,
+    stockSummaryByVariant,
+    stockSummaryQuery,
+    setCost,
     setRowInputs,
     stageChange,
     unstage,
@@ -79,6 +84,10 @@ export default function StockPage() {
         />
       )}
 
+      {canEdit && stockSummaryQuery.isLoading && <Loading />}
+      {canEdit && stockSummaryQuery.isError && <ErrorState error={stockSummaryQuery.error} onRetry={stockSummaryQuery.refetch} compact />}
+      {canEdit && stockSummaryQuery.isSuccess && stockSummaryByVariant.size === 0 && pendingIds.length > 0 &&
+        <p className="text-sm text-muted-foreground">No previous unit costs are available. Enter a unit cost for increases.</p>}
       <StockTable
         canEdit={canEdit}
         isLoading={isLoading}
@@ -89,6 +98,9 @@ export default function StockPage() {
         pending={pending}
         rowInputs={rowInputs}
         rowTypes={rowTypes}
+        costs={costs}
+        stockSummaryByVariant={stockSummaryByVariant}
+        onSetCost={setCost}
         selected={selected}
         allOnPageSelected={allOnPageSelected}
         adjustIsPending={adjustIsPending}
