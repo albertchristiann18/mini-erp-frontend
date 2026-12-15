@@ -11,10 +11,11 @@ vi.mock('../../../lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn()
 vi.mock('../../../hooks/api/inventory', () => ({
   useAllVariants: vi.fn(),
   useWarehouses: vi.fn(),
-  useBulkUpdateInventory: vi.fn(),
+  useInventorySummary: () => ({ data: undefined }),
+  useAdjustStock: vi.fn(),
 }))
 
-import { useAllVariants, useWarehouses, useBulkUpdateInventory } from '../../../hooks/api/inventory'
+import { useAllVariants, useWarehouses, useAdjustStock } from '../../../hooks/api/inventory'
 
 beforeAll(() => {
   if (!Element.prototype.hasPointerCapture) {
@@ -61,7 +62,7 @@ const hookResult = (data: unknown) => ({ data, isLoading: false }) as never
 it('renders search input and shows dropdown on focus', async () => {
   vi.mocked(useAllVariants).mockReturnValue(hookResult(mockVariants))
   vi.mocked(useWarehouses).mockReturnValue(hookResult(mockWarehouses))
-  vi.mocked(useBulkUpdateInventory).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
+  vi.mocked(useAdjustStock).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
   renderModal()
 
   const input = screen.getByPlaceholderText('Search variant...')
@@ -75,7 +76,7 @@ it('renders search input and shows dropdown on focus', async () => {
 it('filters variants by SKU', async () => {
   vi.mocked(useAllVariants).mockReturnValue(hookResult(mockVariants))
   vi.mocked(useWarehouses).mockReturnValue(hookResult(mockWarehouses))
-  vi.mocked(useBulkUpdateInventory).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
+  vi.mocked(useAdjustStock).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
   renderModal()
 
   const input = screen.getByPlaceholderText('Search variant...')
@@ -90,7 +91,7 @@ it('filters variants by SKU', async () => {
 it('filters variants by name', async () => {
   vi.mocked(useAllVariants).mockReturnValue(hookResult(mockVariants))
   vi.mocked(useWarehouses).mockReturnValue(hookResult(mockWarehouses))
-  vi.mocked(useBulkUpdateInventory).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
+  vi.mocked(useAdjustStock).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
   renderModal()
 
   const input = screen.getByPlaceholderText('Search variant...')
@@ -105,7 +106,7 @@ it('filters variants by name', async () => {
 it('selects variant on click and shows selected value in input', async () => {
   vi.mocked(useAllVariants).mockReturnValue(hookResult(mockVariants))
   vi.mocked(useWarehouses).mockReturnValue(hookResult(mockWarehouses))
-  vi.mocked(useBulkUpdateInventory).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
+  vi.mocked(useAdjustStock).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
   renderModal()
 
   const input = screen.getByPlaceholderText('Search variant...')
@@ -118,7 +119,7 @@ it('selects variant on click and shows selected value in input', async () => {
 it('pressing Enter selects the first matching variant', async () => {
   vi.mocked(useAllVariants).mockReturnValue(hookResult(mockVariants))
   vi.mocked(useWarehouses).mockReturnValue(hookResult(mockWarehouses))
-  vi.mocked(useBulkUpdateInventory).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
+  vi.mocked(useAdjustStock).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
   renderModal()
 
   const input = screen.getByPlaceholderText('Search variant...')
@@ -133,7 +134,7 @@ it('pressing Enter selects the first matching variant', async () => {
 it('shows SKU code below the name in the dropdown', async () => {
   vi.mocked(useAllVariants).mockReturnValue(hookResult(mockVariants))
   vi.mocked(useWarehouses).mockReturnValue(hookResult(mockWarehouses))
-  vi.mocked(useBulkUpdateInventory).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
+  vi.mocked(useAdjustStock).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
   renderModal()
 
   const input = screen.getByPlaceholderText('Search variant...')
@@ -150,7 +151,7 @@ it('shows SKU code below the name in the dropdown', async () => {
 it('Escape closes the dropdown without selecting', async () => {
   vi.mocked(useAllVariants).mockReturnValue(hookResult(mockVariants))
   vi.mocked(useWarehouses).mockReturnValue(hookResult(mockWarehouses))
-  vi.mocked(useBulkUpdateInventory).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
+  vi.mocked(useAdjustStock).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
   renderModal()
 
   const input = screen.getByPlaceholderText('Search variant...')
@@ -167,7 +168,7 @@ it('Escape closes the dropdown without selecting', async () => {
 it('shows "No variants found" when filter matches nothing', async () => {
   vi.mocked(useAllVariants).mockReturnValue(hookResult(mockVariants))
   vi.mocked(useWarehouses).mockReturnValue(hookResult(mockWarehouses))
-  vi.mocked(useBulkUpdateInventory).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
+  vi.mocked(useAdjustStock).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
   renderModal()
 
   const input = screen.getByPlaceholderText('Search variant...')
@@ -180,7 +181,7 @@ it('shows "No variants found" when filter matches nothing', async () => {
 it('preview section is hidden when no valid rows exist', async () => {
   vi.mocked(useAllVariants).mockReturnValue(hookResult(mockVariants))
   vi.mocked(useWarehouses).mockReturnValue(hookResult(mockWarehouses))
-  vi.mocked(useBulkUpdateInventory).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
+  vi.mocked(useAdjustStock).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
   renderModal()
 
   expect(screen.queryByText(/changes? ready/i)).not.toBeInTheDocument()
@@ -189,7 +190,7 @@ it('preview section is hidden when no valid rows exist', async () => {
 it('preview appears (collapsed header) when valid rows exist', async () => {
   vi.mocked(useAllVariants).mockReturnValue(hookResult(mockVariants))
   vi.mocked(useWarehouses).mockReturnValue(hookResult(mockWarehouses))
-  vi.mocked(useBulkUpdateInventory).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
+  vi.mocked(useAdjustStock).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
   renderModal()
 
   const input = screen.getByPlaceholderText('Search variant...')
@@ -210,7 +211,7 @@ it('preview appears (collapsed header) when valid rows exist', async () => {
 it('clicking the toggle expands the preview showing variant name and warehouse', async () => {
   vi.mocked(useAllVariants).mockReturnValue(hookResult(mockVariants))
   vi.mocked(useWarehouses).mockReturnValue(hookResult(mockWarehouses))
-  vi.mocked(useBulkUpdateInventory).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
+  vi.mocked(useAdjustStock).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
   renderModal()
 
   const input = screen.getByPlaceholderText('Search variant...')
@@ -236,18 +237,18 @@ it('clicking the toggle expands the preview showing variant name and warehouse',
 it('"Update Stock" button is disabled when no valid rows', async () => {
   vi.mocked(useAllVariants).mockReturnValue(hookResult(mockVariants))
   vi.mocked(useWarehouses).mockReturnValue(hookResult(mockWarehouses))
-  vi.mocked(useBulkUpdateInventory).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
+  vi.mocked(useAdjustStock).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
   renderModal()
 
   const updateButton = screen.getByRole('button', { name: /update stock/i })
   expect(updateButton).toBeDisabled()
 })
 
-it('keeps prepared adjustments after an error and reports partial success on retry', async () => {
+it('keeps prepared adjustments after rejection and saves the entire batch on retry', async () => {
   const user = userEvent.setup()
-  const save = vi.fn<ReturnType<typeof useBulkUpdateInventory>['mutateAsync']>()
-    .mockRejectedValueOnce({ status: 0, message: 'Network error' })
-    .mockResolvedValueOnce({ summary: { successful: 1, failed: 1 } })
+  const save = vi.fn<ReturnType<typeof useAdjustStock>['mutateAsync']>()
+    .mockRejectedValueOnce({ status: 400, message: 'Insufficient costed stock.' })
+    .mockResolvedValueOnce({ summary: { successful: 2, failed: 0 } })
   vi.mocked(useAllVariants).mockReturnValue(querySuccess({
     ...mockVariants,
     results: mockVariants.results.map(variant => ({
@@ -255,7 +256,7 @@ it('keeps prepared adjustments after an error and reports partial success on ret
     })),
   }))
   vi.mocked(useWarehouses).mockReturnValue(querySuccess(mockWarehouses))
-  vi.mocked(useBulkUpdateInventory).mockReturnValue(idleMutation({ mutateAsync: save }))
+  vi.mocked(useAdjustStock).mockReturnValue(idleMutation({ mutateAsync: save }))
   renderModal()
 
   await user.click(screen.getByRole('button', { name: '+ Add Row' }))
@@ -272,6 +273,12 @@ it('keeps prepared adjustments after an error and reports partial success on ret
     const qty = row.getByRole('spinbutton')
     await user.clear(qty)
     await user.type(qty, rowIndex === 0 ? '4' : '2')
+    if (rowIndex === 0) {
+      await user.type(row.getByLabelText('Unit Cost (IDR)'), '12.34')
+    } else {
+      await user.click(row.getByRole('combobox', { name: 'Reason' }))
+      await user.click(await screen.findByRole('option', { name: 'Endorse' }))
+    }
   }
   expect(screen.getByText('2 changes ready')).toBeInTheDocument()
   expect(screen.getByText('Add 4')).toBeInTheDocument()
@@ -279,14 +286,13 @@ it('keeps prepared adjustments after an error and reports partial success on ret
 
   const submit = screen.getByRole('button', { name: 'Update Stock' })
   await user.click(submit)
-  expect(toast.error).toHaveBeenCalledWith('Failed to update inventory')
+  expect(toast.error).toHaveBeenCalledWith('Insufficient costed stock.')
   expect(screen.getByText('2 changes ready')).toBeInTheDocument()
   await user.click(submit)
 
-  expect(await screen.findByText('Successful: 1')).toBeInTheDocument()
-  expect(screen.getByText('Failed: 1')).toBeInTheDocument()
+  expect(toast.success).toHaveBeenCalledWith('Updated 2 stocks')
   expect(save).toHaveBeenLastCalledWith([
-    { variant_id: 'v1', warehouse_id: 'w1', qty: 4, type: 'add' },
-    { variant_id: 'v2', warehouse_id: 'w1', qty: 2, type: 'min' },
+    { variant_id: 'v1', warehouse_id: 'w1', qty: 4, type: 'add', unit_cost: '12.34' },
+    { variant_id: 'v2', warehouse_id: 'w1', qty: 2, type: 'min', reason: 'endorse' },
   ])
 })

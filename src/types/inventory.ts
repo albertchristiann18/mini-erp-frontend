@@ -170,6 +170,19 @@ export interface AvgSalesResult {
   results: AvgSalesVariant[]
 }
 
+export type StockAdjustmentType = 'add' | 'min' | 'set'
+export type StockReductionReason = 'adjustment' | 'endorse'
+
+export interface StockAdjustment {
+  variant_id: string
+  warehouse_id: string
+  type: StockAdjustmentType
+  qty: number
+  unit_cost?: string
+  reason?: StockReductionReason
+  note?: string
+}
+
 export interface InventorySummaryVariant {
   variant_id: string
   sku_variant_code: string
@@ -178,6 +191,7 @@ export interface InventorySummaryVariant {
   total_qty: number
   warehouse_stocks: Record<string, number>
   current_cogs: number
+  latest_layer_unit_cost?: string | null
   base_price: number
 }
 

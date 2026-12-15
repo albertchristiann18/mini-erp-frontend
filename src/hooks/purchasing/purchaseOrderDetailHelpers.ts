@@ -55,6 +55,9 @@ export interface UsePurchaseOrderDetailResult {
   newItems: NewItem[]
   hasDiscount: boolean
   validationErrors: string[]
+  receivingStock: boolean
+  receiptDate: string
+  setReceiptDate: (value: string) => void
   avgWindow: 7 | 14 | 30
   groupBy: string
   collapsedGroups: Set<string>
@@ -92,6 +95,7 @@ export interface UsePurchaseOrderDetailResult {
 // ─── Field label map (used in save/validate error messages) ──────────────────
 
 export const HEADER_FIELD_LABELS: Record<string, string> = {
+  buying_entity_id: 'Buying Entity',
   supplier_name: 'Supplier',
   forwarder_name: 'Forwarder',
   shop_services: 'Jasa Belanja',
@@ -115,6 +119,10 @@ export const HEADER_FIELD_LABELS: Record<string, string> = {
   delivery_order_file: 'DO File',
   delivery_order_invoice_file: 'DO Invoice File',
   packing_list_file: 'Packing List',
+}
+
+export function isReceiptIncrease(item: PurchaseOrderDetail, quantity: string | number | undefined): boolean {
+  return quantity != null && quantity !== '' && Number(quantity) > (item.updated_qty ?? item.received_qty ?? 0)
 }
 
 // ─── Currency / formatting helpers ───────────────────────────────────────────

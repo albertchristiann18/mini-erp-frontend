@@ -15,7 +15,7 @@ import {
   useCreateProductSupplier, useDeleteProductSupplier, useProductSuppliers, useUpdateProductSupplier,
 } from '../../../hooks/api/inventory/productSuppliers'
 import {
-  useAdjustStock, useAvgSales, useBulkUpdateInventory, useInventorySummary, useProductVariantStocks,
+  useAdjustStock, useAvgSales, useInventorySummary, useProductVariantStocks,
   useSearchVariantStocks, useStockClosingReport, useStockMovements,
 } from '../../../hooks/api/inventory/stock'
 import {
@@ -46,7 +46,7 @@ describe('inventory API hooks', () => {
         requests.push(new URL(request.url).searchParams)
         return HttpResponse.json(pageOf([{ id: 'variant-1', total_available_qty: quantity }]))
       }),
-      http.post(`${apiBaseUrl}/inventory/adjust/`, async ({ request }) => {
+      http.post(`${apiBaseUrl}/inventory/adjust-costed/`, async ({ request }) => {
         adjustment = await request.json()
         quantity = 3
         return HttpResponse.json({ available_qty: quantity })
@@ -59,10 +59,10 @@ describe('inventory API hooks', () => {
     }), { wrapper: createQueryWrapper() })
     await waitFor(() => expect(result.current.stock.data?.results[0].total_available_qty).toBe(7))
 
-    const selected = { variant_id: 'variant-1', warehouse_id: 'warehouse-2', type: 'min', qty: 4 } as const
-    await act(async () => { await result.current.adjust.mutateAsync(selected) })
+    const selected = { variant_id: 'variant-1', warehouse_id: 'warehouse-2', type: 'min', qty: 4, reason: 'adjustment' } as const
+    await act(async () => { await result.current.adjust.mutateAsync([selected]) })
     await waitFor(() => expect(result.current.stock.data?.results[0].total_available_qty).toBe(3))
-    expect(adjustment).toEqual(selected)
+    expect(adjustment).toEqual([selected])
     expect(requests.every(params => params.get('warehouse') === 'warehouse-2')).toBe(true)
 
     await act(async () => {
@@ -72,7 +72,7 @@ describe('inventory API hooks', () => {
     expect(requests.at(-1)?.get('search')).toBe('red shirt')
   })
 
-  it('reports partial bulk stock success and refreshes movement history for the selected warehouse', async () => {
+  it('refreshes movement history after costed bulk stock updates for the selected warehouse', async () => {
     let movements: { id: string; qty: number }[] = []
     let updateBody: unknown
     const queries: URLSearchParams[] = []
@@ -84,28 +84,28 @@ describe('inventory API hooks', () => {
         queries.push(new URL(request.url).searchParams)
         return HttpResponse.json(pageOf(movements))
       }),
-      http.post(`${apiBaseUrl}/inventory/bulk_update/`, async ({ request }) => {
+      http.post(`${apiBaseUrl}/inventory/adjust-costed/`, async ({ request }) => {
         updateBody = await request.json()
         movements = [{ id: 'move-1', qty: 4 }]
-        return HttpResponse.json({ summary: { successful: 1, failed: 1 } })
+        return HttpResponse.json({ summary: { successful: 2, failed: 0 } })
       }),
       http.get(`${apiBaseUrl}/inventory-summary/`, () => HttpResponse.json(summary)),
     )
     const { result } = renderHook(() => ({
       movements: useStockMovements({ warehouse: 'warehouse-2', page: 1 }),
-      bulkUpdate: useBulkUpdateInventory(),
+      bulkUpdate: useAdjustStock(),
       inventorySummary: useInventorySummary(),
     }), { wrapper: createQueryWrapper() })
     await waitFor(() => expect(result.current.movements.data?.count).toBe(0))
     await waitFor(() => expect(result.current.inventorySummary.data).toEqual(summary))
 
     const updates = [
-      { variant_id: 'variant-1', warehouse_id: 'warehouse-2', qty: 4, type: 'add' as const },
-      { variant_id: 'variant-2', warehouse_id: 'warehouse-2', qty: 100, type: 'min' as const },
+      { variant_id: 'variant-1', warehouse_id: 'warehouse-2', qty: 4, type: 'add' as const, unit_cost: '12.34' },
+      { variant_id: 'variant-2', warehouse_id: 'warehouse-2', qty: 2, type: 'min' as const, reason: 'endorse' as const },
     ]
     await act(async () => {
       await expect(result.current.bulkUpdate.mutateAsync(updates)).resolves.toEqual({
-        summary: { successful: 1, failed: 1 },
+        summary: { successful: 2, failed: 0 },
       })
     })
     await waitFor(() => expect(result.current.movements.data?.results).toEqual(movements))

@@ -1,15 +1,21 @@
 import { useEffect, useMemo, useState } from "react"
+import { useController, useForm } from "react-hook-form"
+import { zodResolver } from "@hookform/resolvers/zod"
+import { z } from "zod"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../../components/ui/dialog"
 import { Button } from "../../components/ui/button"
 import { Badge } from "../../components/ui/badge"
+import { Input } from "../../components/ui/input"
 import { useCheckPOTransition, useUpdatePurchaseOrder } from "../../hooks/api/usePurchasing"
 import { useCompletedItemsEdit } from "../../hooks/purchasing/useCompletedItemsEdit"
+import { isReceiptIncrease } from "../../hooks/purchasing/purchaseOrderDetailHelpers"
 import { formatIDR, formatDate } from "../../lib/utils"
 import { toast } from "../../lib/toast"
 import { REQUIRED_FIELDS } from "./StatusAdvanceModal/fieldConfig"
 import { RequiredFieldsList } from "./StatusAdvanceModal/RequiredFieldsList"
 import { CompletedItemsTable } from "./StatusAdvanceModal/CompletedItemsTable"
 import { TransitionWarningsPanel } from "./StatusAdvanceModal/TransitionWarningsPanel"
+import { ReceiptDateField } from "./ReceiptDateField"
 import type { PurchaseOrder, POStatus } from "../../types/purchasing"
 import type { ApiError } from "../../lib/errors"
 
@@ -17,6 +23,11 @@ const statusVariant: Record<POStatus, "secondary" | "info" | "warning" | "succes
   DRAFT: "secondary", ORDERED: "info", SHIPPED: "warning",
   DELIVERED: "success", COMPLETED: "success", CANCELLED: "destructive",
 }
+
+const freightSchema = z.object({
+  actual_shipping_fee: z.string().regex(/^(?:\d{1,16}(?:\.\d{1,2})?)?$/,
+    "Enter zero or a positive amount with up to 16 whole digits and two decimal places."),
+})
 
 interface Props {
   open: boolean
@@ -29,6 +40,11 @@ export function StatusAdvanceModal({ open, onClose, po, targetStatus }: Props) {
   const checkMutation = useCheckPOTransition()
   const updateMutation = useUpdatePurchaseOrder()
   const [formValues, setFormValues] = useState<Record<string, string | File>>({})
+  const [receiptDate, setReceiptDate] = useState("")
+  const { control, reset: resetFreight, setError: setFreightError } = useForm({
+    resolver: zodResolver(freightSchema), mode: "onChange", defaultValues: { actual_shipping_fee: "" },
+  })
+  const { field: freight, fieldState: { error: freightError } } = useController({ control, name: "actual_shipping_fee" })
   const completedItems = useCompletedItemsEdit(targetStatus === "COMPLETED" ? po.order_details : undefined)
 
   const setField = (field: string, value: string | File) =>
@@ -45,8 +61,10 @@ export function StatusAdvanceModal({ open, onClose, po, targetStatus }: Props) {
           initial[cfg.field] = String(val)
         }
       }
+      resetFreight({ actual_shipping_fee: targetStatus === "COMPLETED" ? String(po.actual_shipping_fee ?? "") : "" })
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setFormValues(initial)
+      setReceiptDate("")
       checkMutation.mutate({ id: po.id, status: targetStatus })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -72,7 +90,20 @@ export function StatusAdvanceModal({ open, onClose, po, targetStatus }: Props) {
     })
   }, [checkMutation.data, formValues])
 
+  const pendingDelivery = targetStatus === "DELIVERED"
+    ? (po.order_details ?? []).filter(item => isReceiptIncrease(item, item.received_qty ?? undefined))
+    : []
+  const changedOrderDetails = completedItems.getChangedOrderDetails()
+  const newReceipts = new Set(completedItems.rows
+    .filter(item => {
+      const change = changedOrderDetails.find(detail => detail.id === item.id)
+      return change && isReceiptIncrease(item, change.received_qty ?? item.received_qty ?? undefined)
+    })
+    .map(item => item.id))
+  const needsReceiptDate = newReceipts.size > 0 || pendingDelivery.some(item => !item.received_date)
+  const freightValid = freightSchema.safeParse({ actual_shipping_fee: freight.value }).success
   const canConfirm = (checkMutation.data?.can_transition || allMissingFilled) && !completedItems.hasUnresolvedRemarks
+    && (!needsReceiptDate || !!receiptDate) && freightValid
 
   const handleConfirm = async () => {
     const payload: Record<string, unknown> = { status: targetStatus }
@@ -81,11 +112,15 @@ export function StatusAdvanceModal({ open, onClose, po, targetStatus }: Props) {
         payload[key] = value
       }
     }
-    if (targetStatus === "COMPLETED") {
-      const changedOrderDetails = completedItems.getChangedOrderDetails()
-      if (changedOrderDetails.length > 0) {
-        payload.order_details = changedOrderDetails
-      }
+    if (targetStatus === "COMPLETED" && freight.value !== "") payload.actual_shipping_fee = freight.value
+    if (pendingDelivery.length > 0) {
+      payload.order_details = pendingDelivery.map(item => ({
+        id: item.id, received_qty: item.received_qty, received_date: item.received_date || receiptDate,
+      }))
+    } else if (changedOrderDetails.length > 0) {
+      payload.order_details = changedOrderDetails.map(item => newReceipts.has(item.id)
+        ? { ...item, received_date: receiptDate }
+        : item)
     }
     try {
       await updateMutation.mutateAsync({ id: po.id, data: payload })
@@ -93,7 +128,9 @@ export function StatusAdvanceModal({ open, onClose, po, targetStatus }: Props) {
       onClose()
     } catch (err) {
       const apiError = err as ApiError
-      toast.error(apiError.fieldErrors?.order_details ?? apiError.message)
+      const freightMessage = apiError.fieldErrors?.actual_shipping_fee
+      if (freightMessage) setFreightError("actual_shipping_fee", { message: freightMessage })
+      else toast.error(apiError.fieldErrors?.order_details ?? apiError.message)
     }
   }
 
@@ -132,8 +169,17 @@ export function StatusAdvanceModal({ open, onClose, po, targetStatus }: Props) {
                 setField={setField}
               />
 
+              {needsReceiptDate && <ReceiptDateField value={receiptDate} onChange={setReceiptDate} />}
               {targetStatus === "COMPLETED" && (
-                <CompletedItemsTable
+                <>
+                  <p className="text-sm">Estimated Freight {formatIDR(po.shipping_fee || po.forecast_shipping_fee || 0)}</p>
+                  <label className="block space-y-1 text-sm">
+                    <span>Actual Freight (IDR)</span>
+                    <Input {...freight} type="number" min={0} step="0.01" aria-invalid={!!freightError}
+                      aria-describedby={freightError ? "actual-freight-error" : undefined} />
+                  </label>
+                  {freightError && <p id="actual-freight-error" role="alert" className="text-sm text-destructive">{freightError.message}</p>}
+                  <CompletedItemsTable
                   visibleRows={completedItems.visibleRows}
                   totalCount={completedItems.rows.length}
                   flaggedCount={completedItems.flaggedRows.length}
@@ -145,7 +191,8 @@ export function StatusAdvanceModal({ open, onClose, po, targetStatus }: Props) {
                   editedRemarks={completedItems.editedRemarks}
                   onSetRemarks={completedItems.setRemarks}
                   discrepantRowIds={completedItems.discrepantRowIds}
-                />
+                  />
+                </>
               )}
             </>
           )}

@@ -7,10 +7,12 @@ import { usePurchaseOrderDetail } from '../../hooks/purchasing/usePurchaseOrderD
 import { getCurrencySymbol, formatForeignAmount } from '../../hooks/purchasing/purchaseOrderDetailHelpers'
 import { PurchaseOrderExportModal } from './PurchaseOrderExportModal'
 import { StatusAdvanceModal } from './StatusAdvanceModal'
+import { ReceiptDateField } from './ReceiptDateField'
 import { SupplierFormModal } from './SupplierFormModal'
 import { SourcingImportWizard } from './SourcingImportWizard'
 import { AddItemModal, ValidationModal, OrderItemsTable, PoFinancialSidebar, EditableInfoItem, HEADER_FIELD_CONFIG } from './PurchaseOrderDetail'
 import { AttachmentAccess } from './PurchaseOrderDetail/AttachmentAccess'
+import { BuyingEntityField } from './PurchaseOrderDetail/BuyingEntityField'
 import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
 import { Textarea } from '../../components/ui/textarea'
@@ -117,7 +119,7 @@ export default function PurchaseOrderDetailPage() {
         </div>
         <div className="flex gap-2">
           {isCreating ? (<><Button size="sm" variant="outline" onClick={() => navigate('/purchasing/orders')} disabled={createMutation.isPending}><XIcon className="h-4 w-4 mr-1" />Cancel</Button><Button size="sm" onClick={vm.handleCreate} disabled={createMutation.isPending}><Save className="h-4 w-4 mr-1" />{createMutation.isPending ? 'Creating...' : 'Create PO'}</Button></>) :
-           vm.editMode ? (<><Button size="sm" variant="outline" onClick={vm.cancelEditMode} disabled={updateMutation.isPending}><XIcon className="h-4 w-4 mr-1" />Cancel</Button><Button size="sm" onClick={vm.handleSave} disabled={updateMutation.isPending}><Save className="h-4 w-4 mr-1" />{updateMutation.isPending ? 'Saving...' : 'Save'}</Button></>) : (
+           vm.editMode ? (<><Button size="sm" variant="outline" onClick={vm.cancelEditMode} disabled={updateMutation.isPending}><XIcon className="h-4 w-4 mr-1" />Cancel</Button><Button size="sm" onClick={vm.handleSave} disabled={updateMutation.isPending || (vm.receivingStock && !vm.receiptDate)}><Save className="h-4 w-4 mr-1" />{updateMutation.isPending ? 'Saving...' : 'Save'}</Button></>) : (
             <>{!isCreating && <Button size="sm" variant="outline" onClick={() => setExportModalOpen(true)}><FileDown className="h-4 w-4 mr-1" />Export PDF</Button>}
               {user?.is_staff && po!.status !== 'CANCELLED' && <Button size="sm" variant="outline" onClick={vm.enterEditMode}><Pencil className="h-4 w-4 mr-1" />Edit</Button>}
               {user?.is_staff && po!.next_status && <Button size="sm" onClick={() => setShowAdvanceModal(true)}>→ {po!.next_status}</Button>}</>
@@ -138,6 +140,9 @@ export default function PurchaseOrderDetailPage() {
                   <SelectContent>{warehouses.map((w: { id: string; name: string }) => <SelectItem key={w.id} value={w.id}>{w.name}</SelectItem>)}</SelectContent>
                 </Select>) : <p className="text-sm font-semibold">{po?.warehouse_name ?? '—'}</p>}
               </div>
+              <BuyingEntityField value={String(vm.headerValues.buying_entity_id ?? po?.buying_entity_id ?? '')}
+                editable={isCreating || (po?.status === 'DRAFT' && vm.editMode && isEditable('buying_entity_id'))}
+                onChange={value => vm.setHeaderField('buying_entity_id', value)} />
               {(isCreating || (vm.editMode && isEditable('supplier_name'))) ? (<div>
                 <p className="text-xs text-muted-foreground mb-1">Supplier</p>
                 <Select value={String(vm.headerValues.supplier_id ?? po?.supplier_id ?? '')} onValueChange={val => vm.setHeaderField('supplier_id', val === 'none' ? '' : val)}>
@@ -224,6 +229,7 @@ export default function PurchaseOrderDetailPage() {
           </div>
         </div>
         <div className="overflow-x-auto">
+          {vm.editMode && vm.receivingStock && <div className="px-6 py-3"><ReceiptDateField value={vm.receiptDate} onChange={vm.setReceiptDate} /></div>}
           <OrderItemsTable po={po} isCreating={isCreating} editMode={vm.editMode} groupBy={vm.groupBy}
             hasDiscount={vm.hasDiscount} deletedDetailIds={vm.deletedDetailIds} newItems={vm.newItems}
             detailValues={vm.detailValues} collapsedGroups={vm.collapsedGroups} avgWindow={vm.avgWindow}

@@ -71,7 +71,8 @@ export function PoFinancialSidebar({
               {totalForeignAmount > 0 && <SummaryRow label={`Goods (${po.currency ?? 'Foreign'})`} value={`${getCurrencySymbol(po.currency)} ${formatForeignAmount(totalForeignAmount)}`} />}
               <SummaryRow label="Commission" value={(() => { const val = liveCommissionFee ?? po.commission_fee; return val != null ? formatIDR(val) : '—' })()} />
               <SummaryRow label="Supplier Delivery" value={deliveryFeeIdr > 0 ? formatIDR(deliveryFeeIdr) : '—'} />
-              <SummaryRow label="Freight" value={(po.shipping_fee ?? 0) > 0 ? formatIDR(po.shipping_fee!) : '—'} />
+              <SummaryRow label="Estimated Freight" value={formatIDR(po.shipping_fee || po.forecast_shipping_fee || 0)} />
+              <SummaryRow label="Actual Freight" value={po.actual_shipping_fee != null ? formatIDR(Number(po.actual_shipping_fee)) : '—'} />
               <div className="border-t pt-2 mt-2 flex justify-between font-bold text-base"><span>Total Amount</span><span>{formatIDR(po.total_amount)}</span></div>
             </div>
             <div className="border-t pt-3 mt-3 space-y-3"><StatBox label="COGS Ratio" value={po.cost_ratio_cogs != null ? `${po.cost_ratio_cogs.toFixed(2)}%` : '—'} /></div>

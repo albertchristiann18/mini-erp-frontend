@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
@@ -11,6 +11,13 @@ import { apiBaseUrl, registerBrowserBlobServer } from '../../../test/apiHookTest
 import { idleMutation, queryLoading, queryPending, querySuccess } from '../../../test/queryHookFixtures'
 import { server } from '../../../test/mswServer'
 import type { PurchaseOrder } from '../../../types/purchasing'
+
+vi.mock('../../../hooks/api/useRecap', () => ({
+  useFinanceScopeOptions: vi.fn(() => querySuccess({
+    brands: [{ id: 'brand-1', name: 'Example Brand' }],
+    entities: [{ id: 'buyer-1', name: 'Example Buying Entity', brand_id: 'brand-1' }],
+  })),
+}))
 
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual('react-router-dom')
@@ -167,6 +174,41 @@ beforeEach(() => {
   vi.clearAllMocks()
   mockIsStaff = false
   mockVariantPriceHistory = [null, null, null]
+})
+
+it('saves the selected legal buying entity on a draft purchase order', async () => {
+  const user = userEvent.setup()
+  mockIsStaff = true
+  vi.mocked(useParams).mockReturnValue({ id: 'po-1' })
+  vi.mocked(usePurchaseOrder).mockReturnValue(hookResult({
+    ...basePo, buying_entity_id: null, editable_fields: { header: ['buying_entity_id'], order_detail: [] },
+  }))
+  const update = vi.fn<ReturnType<typeof useUpdatePurchaseOrder>['mutateAsync']>().mockResolvedValue({})
+  vi.mocked(useUpdatePurchaseOrder).mockReturnValue(idleMutation({ mutateAsync: update }))
+  renderPage()
+
+  await user.click(screen.getByRole('button', { name: 'Edit' }))
+  await user.click(screen.getByRole('combobox', { name: 'Buying Entity' }))
+  expect(screen.queryByRole('option', { name: 'Example Brand' })).toBeNull()
+  await user.click(screen.getByRole('option', { name: 'Example Buying Entity' }))
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+
+  expect(update).toHaveBeenCalledWith({ id: 'po-1', data: { has_discount: false, buying_entity_id: 'buyer-1' } })
+})
+
+it.each([
+  ['buyer-1', 'Example Buying Entity'],
+  [null, 'No buying entity'],
+])('shows the buying entity read-only on an ordered PO (%s)', async (buyer, label) => {
+  mockIsStaff = true
+  vi.mocked(useParams).mockReturnValue({ id: 'po-1' })
+  vi.mocked(usePurchaseOrder).mockReturnValue(hookResult({ ...basePo, status: 'ORDERED', buying_entity_id: buyer }))
+  renderPage()
+
+  await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+
+  expect(screen.getByText(label)).toBeInTheDocument()
+  expect(screen.queryByRole('combobox', { name: 'Buying Entity' })).toBeNull()
 })
 
 it('PO detail variant row shows photo upload when no photo', async () => {
@@ -1837,4 +1879,59 @@ it('keeps the selected purchase invoice ready when saving fails and submits it a
   expect(update).toHaveBeenLastCalledWith({
     id: 'po-1', data: expect.objectContaining({ purchase_order_invoice_file: invoice }),
   })
+})
+
+it('dates the increased received quantity while leaving the prior receipt untouched', async () => {
+  const user = userEvent.setup()
+  mockIsStaff = true
+  vi.mocked(useParams).mockReturnValue({ id: 'po-1' })
+  vi.mocked(usePurchaseOrder).mockReturnValue(hookResult({
+    ...basePo, status: 'DELIVERED', editable_fields: { header: [], order_detail: ['received_qty'] },
+    order_details: [
+      { ...commissionDetail, id: 'receipt-1', product_variant_name: 'New Batch', received_qty: 2 },
+      { ...commissionDetail, id: 'receipt-2', product_variant_name: 'Prior Batch', received_qty: 4 },
+    ],
+  }))
+  const update = vi.fn<ReturnType<typeof useUpdatePurchaseOrder>['mutateAsync']>().mockResolvedValue({})
+  vi.mocked(useUpdatePurchaseOrder).mockReturnValue(idleMutation({ mutateAsync: update }))
+  renderPage()
+  await user.click(screen.getByRole('button', { name: 'Edit' }))
+
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Received qty for New Batch' }), { target: { value: '5' } })
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  fireEvent.change(screen.getByLabelText('Received Date'), { target: { value: '2026-05-12' } })
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+
+  expect(update).toHaveBeenCalledWith({ id: 'po-1', data: {
+    has_discount: false,
+    order_details: [
+      { id: 'receipt-1', received_qty: '5', received_date: '2026-05-12' },
+      { id: 'receipt-2', received_qty: '4' },
+    ],
+  } })
+})
+
+it('asks for a batch date when a remarks-only save will book pending units', async () => {
+  const user = userEvent.setup()
+  mockIsStaff = true
+  vi.mocked(useParams).mockReturnValue({ id: 'po-1' })
+  vi.mocked(usePurchaseOrder).mockReturnValue(hookResult({
+    ...basePo, status: 'DELIVERED', editable_fields: { header: [], order_detail: ['remarks'] },
+    order_details: [{ ...commissionDetail, id: 'receipt-1', received_qty: 5, updated_qty: 2 }],
+  }))
+  const update = vi.fn<ReturnType<typeof useUpdatePurchaseOrder>['mutateAsync']>().mockResolvedValue({})
+  vi.mocked(useUpdatePurchaseOrder).mockReturnValue(idleMutation({ mutateAsync: update }))
+  renderPage()
+  await user.click(screen.getByRole('button', { name: 'Edit' }))
+
+  fireEvent.change(screen.getByPlaceholderText('Remarks...'), { target: { value: 'Count verified' } })
+  const save = screen.getByRole('button', { name: 'Save' })
+  expect(save).toBeDisabled()
+  fireEvent.change(screen.getByLabelText('Received Date'), { target: { value: '2026-05-12' } })
+  await user.click(save)
+
+  expect(update).toHaveBeenCalledWith({ id: 'po-1', data: {
+    has_discount: false,
+    order_details: [{ id: 'receipt-1', remarks: 'Count verified', received_date: '2026-05-12' }],
+  } })
 })

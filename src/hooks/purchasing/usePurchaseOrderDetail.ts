@@ -9,7 +9,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from '../../lib/toast'
 import type { PurchaseOrderDetail } from '../../types/purchasing'
-import { HEADER_FIELD_LABELS, computeItemStockData, isCompleteNewItem, describeMissingNewItemFields } from './purchaseOrderDetailHelpers'
+import { HEADER_FIELD_LABELS, computeItemStockData, isCompleteNewItem, describeMissingNewItemFields, isReceiptIncrease } from './purchaseOrderDetailHelpers'
 import type {
   ModalDraftItem,
   NewItem,
@@ -32,6 +32,7 @@ export function usePurchaseOrderDetail({
   const [editMode, setEditMode] = useState(isCreating)
   const [headerValues, setHeaderValues] = useState<Record<string, string | File>>({})
   const [detailValues, setDetailValues] = useState<Record<string, Record<string, string>>>({})
+  const [receiptDate, setReceiptDate] = useState('')
   const [deletedDetailIds, setDeletedDetailIds] = useState<Set<string>>(new Set())
   const [newItems, setNewItems] = useState<NewItem[]>([])
   const [hasDiscount, setHasDiscount] = useState(false)
@@ -146,6 +147,7 @@ export function usePurchaseOrderDetail({
 
   const cancelEditMode = () => {
     setEditMode(false); setHeaderValues({}); setDetailValues({})
+    setReceiptDate('')
     setDeletedDetailIds(new Set()); setNewItems([])
   }
 
@@ -203,7 +205,7 @@ export function usePurchaseOrderDetail({
     }
     if (errors.length > 0) { setValidationErrors(errors); return }
     const payload: Record<string, unknown> = { warehouse_id: headerValues.warehouse_id }
-    const OPTIONAL = ['currency', 'exchange_rate', 'supplier_id', 'supplier_name', 'forwarder_name',
+    const OPTIONAL = ['currency', 'exchange_rate', 'supplier_id', 'supplier_name', 'buying_entity_id', 'forwarder_name',
       'shop_services', 'commission_fee_pct', 'delivery_fee', 'forecast_delivery_date',
       'forecast_cbm', 'forecast_shipping_fee_per_cbm', 'note']
     const NUMERIC = ['exchange_rate', 'commission_fee_pct', 'delivery_fee', 'forecast_cbm', 'forecast_shipping_fee_per_cbm']
@@ -230,8 +232,17 @@ export function usePurchaseOrderDetail({
     }
   }
 
+  const isNewReceipt = (item: PurchaseOrderDetail) => {
+    const changes = detailValues[item.id]
+    if (!changes || !Object.keys(changes).length) return false
+    const quantity = changes.received_qty ?? (po?.status === 'DELIVERED' ? item.received_qty : null)
+    return isReceiptIncrease(item, quantity ?? undefined)
+  }
+  const receivingStock = (po?.order_details ?? []).some(isNewReceipt)
+
   const handleSave = async () => {
     if (!po) return
+    if (receivingStock && !receiptDate) return
     const incompleteNew = newItems.filter(n => !isCompleteNewItem(n))
     if (incompleteNew.length > 0) {
       setValidationErrors([`Every new order item needs ${describeMissingNewItemFields(incompleteNew)}`])
@@ -239,6 +250,10 @@ export function usePurchaseOrderDetail({
     }
     const payload: Record<string, unknown> = { has_discount: hasDiscount }
     for (const [key, value] of Object.entries(headerValues)) {
+      if (key === 'buying_entity_id') {
+        if (po.status === 'DRAFT' && value !== (po.buying_entity_id ?? '')) payload[key] = value || null
+        continue
+      }
       if (value !== '' && value !== null && value !== undefined) payload[key] = value
     }
     const canAddDel = po.status === 'DRAFT' || po.status === 'ORDERED'
@@ -257,7 +272,11 @@ export function usePurchaseOrderDetail({
       }))
       payload.order_details = [...keptExisting, ...newPayload]
     } else {
-      const changed = Object.entries(detailValues).map(([id, c]) => ({ id, ...c })).filter(item => Object.keys(item).length > 1)
+      const changed = (po.order_details ?? []).flatMap(item => {
+        const changes = detailValues[item.id]
+        if (!changes || !Object.keys(changes).length) return []
+        return [{ id: item.id, ...changes, ...(isNewReceipt(item) ? { received_date: receiptDate } : {}) }]
+      })
       if (changed.length > 0) payload.order_details = changed
     }
     if (Object.keys(payload).length === 0) { cancelEditMode(); return }
@@ -280,7 +299,7 @@ export function usePurchaseOrderDetail({
   }
 
   return {
-    editMode, headerValues, detailValues, deletedDetailIds, newItems, hasDiscount, validationErrors,
+    editMode, headerValues, detailValues, deletedDetailIds, newItems, hasDiscount, validationErrors, receivingStock, receiptDate, setReceiptDate,
     avgWindow, groupBy, collapsedGroups, allGroupKeys, allCollapsed, availableGroupKeys,
     usedVariantIds, activeSupplierId,
     poExchangeRate, freightPerUnit, commissionPerUnit, liveCommissionFee, computedGoodsAmount, deliveryFeeIdr,

@@ -1,7 +1,10 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useWarehouses, useBulkUpdateInventory, useSearchVariantStocks } from '../../hooks/api/inventory'
-import type { ProductVariantStock } from '../../types/inventory'
+import { useWarehouses, useAdjustStock, useSearchVariantStocks, useInventorySummary } from '../../hooks/api/inventory'
+import type { ProductVariantStock, StockAdjustmentType } from '../../types/inventory'
+import { adjustmentDelta, indexStockSummary, prepareBulkStockUpdates, stockAdjustmentError, type StockCostInput } from '../../hooks/inventory/stockHelpers'
+import { StockCostFields } from './Stock/StockCostFields'
+import { ErrorState, Loading } from '../../components/ui/queryPrimitives'
 import { Input } from '../../components/ui/input'
 import { Button } from '../../components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
@@ -15,21 +18,17 @@ interface BulkRow {
   variant_name: string
   sku_variant_code: string
   warehouse_id: string
-  qty: number
-  type: 'replace' | 'add' | 'min'
-  current_stock: number
-}
-
-function computeAfter(type: BulkRow['type'], current: number, qty: number): number {
-  if (type === 'add') return current + qty
-  if (type === 'replace') return qty
-  return Math.max(0, current - qty)
+  qty: string
+  type: StockAdjustmentType
+  cost: StockCostInput
 }
 
 export default function BulkStockUpdatePage() {
   const navigate = useNavigate()
   const { data: warehousesData } = useWarehouses()
-  const bulkMutation = useBulkUpdateInventory()
+  const bulkMutation = useAdjustStock()
+  const summaryQuery = useInventorySummary()
+  const summary = indexStockSummary(summaryQuery?.data)
 
   const warehouses = warehousesData?.results ?? []
 
@@ -65,39 +64,35 @@ export default function BulkStockUpdatePage() {
       variant_name: v.name,
       sku_variant_code: v.sku_variant_code,
       warehouse_id: '',
-      qty: 0,
+      qty: '',
       type: 'add',
-      current_stock: v.total_available_qty,
+      cost: {},
     }])
   }
 
-  const updateRow = (id: number, field: keyof BulkRow, value: string | number) => {
-    setRows(prev => prev.map(r => r.id === id ? { ...r, [field]: value } : r))
+  const updateRow = (id: number, change: Partial<BulkRow>) => {
+    setRows(prev => prev.map(r => r.id === id ? { ...r, ...change } : r))
   }
 
   const removeRow = (id: number) => {
     setRows(prev => prev.filter(r => r.id !== id))
   }
 
+  const rowStock = (row: BulkRow) => {
+    const variant = summary.get(row.variant_id)
+    const current = row.warehouse_id ? variant?.warehouse_stocks[row.warehouse_id] ?? 0 : variant?.total_qty
+    return { current, latestCost: variant?.latest_layer_unit_cost }
+  }
+  const { mixedWarehouses, duplicateVariants, missingStock, updates } = prepareBulkStockUpdates(rows, summary)
   const handleSubmit = async () => {
-    const validRows = rows.filter(r => r.variant_id && r.warehouse_id && r.qty > 0)
-    if (validRows.length === 0) {
-      toast.error('No valid rows to submit')
-      return
-    }
+    if (!updates) return
     try {
-      const updates = validRows.map(r => ({
-        variant_id: r.variant_id,
-        warehouse_id: r.warehouse_id,
-        qty: r.qty,
-        type: r.type,
-      }))
       const res = await bulkMutation.mutateAsync(updates)
       setResult({ successful: res.summary?.successful ?? 0, failed: res.summary?.failed ?? 0 })
       toast.success(`Updated ${res.summary?.successful ?? 0} stocks`)
       setRows([])
-    } catch {
-      toast.error('Failed to update inventory')
+    } catch (error) {
+      toast.error(stockAdjustmentError(error))
     }
   }
 
@@ -151,6 +146,11 @@ export default function BulkStockUpdatePage() {
       {rows.length > 0 && (
         <div className="rounded-lg border bg-card p-4 space-y-3">
           <h2 className="text-sm font-semibold">Step 2 — Set Warehouse & Quantity</h2>
+          {summaryQuery?.isLoading && <Loading />}
+          {summaryQuery?.isError && <ErrorState error={summaryQuery.error} onRetry={summaryQuery.refetch} compact />}
+          {missingStock && summaryQuery?.isSuccess && <p role="alert" className="text-sm text-destructive">Current stock is unavailable for one or more Set rows.</p>}
+          {mixedWarehouses && <p role="alert" className="text-sm text-destructive">Choose the same warehouse for all rows.</p>}
+          {duplicateVariants && <p role="alert" className="text-sm text-destructive">Enter one change per variant.</p>}
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
@@ -162,11 +162,16 @@ export default function BulkStockUpdatePage() {
                   <th className="p-2">Warehouse</th>
                   <th className="p-2">Type</th>
                   <th className="p-2">Qty</th>
+                  <th className="p-2">Cost or Reason</th>
                   <th className="p-2"></th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map(row => (
+                {rows.map(row => {
+                  const { current, latestCost } = rowStock(row)
+                  const delta = row.qty.trim() && current !== undefined ? adjustmentDelta(row.type, Number(row.qty), current) : 0
+                  const after = current !== undefined && row.qty.trim() ? current + delta : null
+                  return (
                   <tr key={row.id} className="border-b">
                     <td className="p-2">
                       <p className="font-medium">{row.product_name}</p>
@@ -174,26 +179,17 @@ export default function BulkStockUpdatePage() {
                     </td>
                     <td className="p-2 font-mono text-xs text-muted-foreground">{row.sku_variant_code}</td>
                     <td className="p-2 text-right tabular-nums text-muted-foreground">
-                      {row.current_stock.toLocaleString()}
+                      {current?.toLocaleString() ?? '—'}
                     </td>
                     <td className="p-2 text-right tabular-nums font-medium">
-                      {(() => {
-                        if (row.qty <= 0) return <span className="text-muted-foreground">&mdash;</span>
-                        const rawAfter = row.type === 'add'
-                          ? row.current_stock + row.qty
-                          : row.type === 'replace'
-                          ? row.qty
-                          : row.current_stock - row.qty
-                        const isNegative = rawAfter < 0
-                        return (
-                          <span className={isNegative ? 'text-red-600 dark:text-red-400' : ''}>
-                            {computeAfter(row.type, row.current_stock, row.qty).toLocaleString()}
-                          </span>
-                        )
-                      })()}
+                      {after === null ? '—' : (
+                        <span className={after < 0 ? 'text-red-600 dark:text-red-400' : undefined}>
+                          {Math.max(0, after).toLocaleString()}
+                        </span>
+                      )}
                     </td>
                     <td className="p-2">
-                      <Select value={row.warehouse_id} onValueChange={v => updateRow(row.id, 'warehouse_id', v)}>
+                      <Select value={row.warehouse_id} onValueChange={id => updateRow(row.id, { warehouse_id: id })}>
                         <SelectTrigger className="w-[160px]"><SelectValue placeholder="Select warehouse" /></SelectTrigger>
                         <SelectContent>
                           {warehouses.map(w => (
@@ -203,11 +199,11 @@ export default function BulkStockUpdatePage() {
                       </Select>
                     </td>
                     <td className="p-2">
-                      <Select value={row.type} onValueChange={v => updateRow(row.id, 'type', v)}>
+                      <Select value={row.type} onValueChange={(type: StockAdjustmentType) => updateRow(row.id, { type })}>
                         <SelectTrigger className="w-[100px]"><SelectValue /></SelectTrigger>
                         <SelectContent>
                           <SelectItem value="add">Add</SelectItem>
-                          <SelectItem value="replace">Set</SelectItem>
+                          <SelectItem value="set">Set</SelectItem>
                           <SelectItem value="min">Remove</SelectItem>
                         </SelectContent>
                       </Select>
@@ -215,17 +211,23 @@ export default function BulkStockUpdatePage() {
                     <td className="p-2">
                       <Input
                         type="number"
+                        aria-label="Qty"
                         min={0}
                         value={row.qty}
-                        onChange={e => updateRow(row.id, 'qty', parseInt(e.target.value) || 0)}
+                        onChange={e => updateRow(row.id, { qty: e.target.value })}
                         className="w-[80px]"
                       />
+                    </td>
+                    <td className="p-2">
+                      <StockCostFields delta={delta} value={row.cost} latestCost={latestCost}
+                        onChange={cost => updateRow(row.id, { cost })} />
                     </td>
                     <td className="p-2">
                       <Button variant="ghost" size="sm" onClick={() => removeRow(row.id)}>×</Button>
                     </td>
                   </tr>
-                ))}
+                  )
+                })}
               </tbody>
             </table>
           </div>
@@ -233,9 +235,9 @@ export default function BulkStockUpdatePage() {
           <div className="flex items-center gap-3 pt-2">
             <Button
               onClick={handleSubmit}
-              disabled={bulkMutation.isPending || rows.filter(r => r.warehouse_id && r.qty > 0).length === 0}
+              disabled={bulkMutation.isPending || !updates}
             >
-              {bulkMutation.isPending ? 'Updating...' : `Update ${rows.filter(r => r.warehouse_id && r.qty > 0).length} Row${rows.filter(r => r.warehouse_id && r.qty > 0).length !== 1 ? 's' : ''}`}
+              {bulkMutation.isPending ? 'Updating...' : `Update ${rows.length} Row${rows.length !== 1 ? 's' : ''}`}
             </Button>
             <Button variant="outline" onClick={() => setRows([])}>Clear All</Button>
           </div>

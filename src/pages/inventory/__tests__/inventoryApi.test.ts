@@ -5,7 +5,6 @@ import { server } from '../../../test/mswServer'
 import { http as apiHttp } from '../../../lib/http'
 import {
   adjustStock,
-  bulkUpdateInventory,
   deleteDimensionImage,
   getAvgSales,
   getProductVariantStocks,
@@ -52,37 +51,34 @@ describe('inventory requests', () => {
     expect(searchParams?.get('days')).toBe('30')
   })
 
-  it('returns the partial success counts from a bulk stock adjustment', async () => {
-    const summary = { summary: { successful: 1, failed: 1 } }
+  it('sends cost and reduction reason with a bulk stock adjustment', async () => {
+    const summary = { summary: { successful: 2, failed: 0 } }
     let body: unknown
-    server.use(http.post(`${baseUrl}/inventory/bulk_update/`, async ({ request }) => {
+    server.use(http.post(`${baseUrl}/inventory/adjust-costed/`, async ({ request }) => {
       body = await request.json()
       return HttpResponse.json(summary)
     }))
 
-    await expect(bulkUpdateInventory([
-      { variant_id: 'variant-red', warehouse_id: 'warehouse-1', qty: 4, type: 'add' },
-      { variant_id: 'variant-blue', warehouse_id: 'warehouse-1', qty: 0, type: 'replace' },
-    ])).resolves.toEqual(summary)
-    expect(body).toEqual([
-      { variant_id: 'variant-red', warehouse_id: 'warehouse-1', qty: 4, type: 'add' },
-      { variant_id: 'variant-blue', warehouse_id: 'warehouse-1', qty: 0, type: 'replace' },
-    ])
+    const updates = [
+      { variant_id: 'variant-red', warehouse_id: 'warehouse-1', qty: 4, type: 'add', unit_cost: '24.50' },
+      { variant_id: 'variant-blue', warehouse_id: 'warehouse-1', qty: 0, type: 'set', reason: 'endorse' },
+    ] as const
+    await expect(adjustStock([...updates])).resolves.toEqual(summary)
+    expect(body).toEqual(updates)
   })
 
   it('surfaces a rejected stock adjustment with its quantity error', async () => {
     let body: unknown
-    server.use(http.post(`${baseUrl}/inventory/adjust/`, async ({ request }) => {
+    server.use(http.post(`${baseUrl}/inventory/adjust-costed/`, async ({ request }) => {
       body = await request.json()
-      return HttpResponse.json({ qty: ['Insufficient stock.'] }, { status: 400 })
+      return HttpResponse.json({ error: 'Insufficient costed stock.' }, { status: 400 })
     }))
 
-    await expect(adjustStock({
-      variant_id: 'variant-red', warehouse_id: 'warehouse-1', type: 'min', qty: 12,
-    })).rejects.toEqual({
-      status: 400, message: 'Validation failed.', fieldErrors: { qty: 'Insufficient stock.' },
+    const reduction = { variant_id: 'variant-red', warehouse_id: 'warehouse-1', type: 'min', qty: 12, reason: 'adjustment' } as const
+    await expect(adjustStock([reduction])).rejects.toEqual({
+      status: 400, message: 'Validation failed.', fieldErrors: { error: 'Insufficient costed stock.' },
     })
-    expect(body).toEqual({ variant_id: 'variant-red', warehouse_id: 'warehouse-1', type: 'min', qty: 12 })
+    expect(body).toEqual([reduction])
   })
 
   it('updates the price of the addressed variant', async () => {

@@ -144,6 +144,7 @@ describe('purchase order requests', () => {
           purchase_order_invoice_file: file,
           note: 'Invoice received',
           order_details: [{ id: 'line-1', ordered_qty: 2 }],
+          buying_entity_id: null,
           delivery_order_file: null,
         },
       })
@@ -153,6 +154,7 @@ describe('purchase order requests', () => {
     expect(attachment).toContain('name="note"')
     expect(attachment).toContain('Invoice received')
     expect(attachment).toContain('[{"id":"line-1","ordered_qty":2}]')
+    expect(attachment).toContain('name="buying_entity_id"\r\n\r\n\r\n')
     expect(attachment).not.toContain('name="delivery_order_file"')
   })
 

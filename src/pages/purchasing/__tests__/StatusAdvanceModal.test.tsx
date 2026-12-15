@@ -373,7 +373,35 @@ describe("COMPLETED transition — editable received qty", () => {
     expect(screen.queryByText(/Warning/)).not.toBeInTheDocument()
   })
 
-  it("sends the edited received_qty via useUpdatePurchaseOrder alongside the status change on confirm", async () => {
+  it("dates previously entered stock when advancing to Delivered", async () => {
+    mockCheckResult = { can_transition: true, target_status: "DELIVERED", missing_fields: [] }
+    mockUpdateMutateAsync.mockClear().mockResolvedValue({})
+    renderModal(true, "DELIVERED", {
+      ...mockPO, status: "SHIPPED", order_details: [
+        makeDetail({ id: "undated", received_qty: 5, updated_qty: 2 }),
+        makeDetail({ id: "dated", received_qty: 3, updated_qty: 0, received_date: "2026-05-10" }),
+        makeDetail({ id: "counted", received_qty: 4, updated_qty: 4 }),
+      ],
+    })
+
+    const confirm = screen.getByRole("button", { name: /confirm/i })
+    expect(confirm).toBeDisabled()
+    fireEvent.change(screen.getByLabelText("Received Date"), { target: { value: "2026-05-15" } })
+    await userEvent.click(confirm)
+
+    expect(mockUpdateMutateAsync).toHaveBeenCalledWith({
+      id: mockPO.id,
+      data: expect.objectContaining({
+        status: "DELIVERED",
+        order_details: [
+          { id: "undated", received_qty: 5, received_date: "2026-05-15" },
+          { id: "dated", received_qty: 3, received_date: "2026-05-10" },
+        ],
+      }),
+    })
+  })
+
+  it("sends the new receipt batch date and the zero actual freight bill on completion", async () => {
     mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [] }
     mockUpdateMutateAsync.mockResolvedValue({})
     const po: PurchaseOrder = {
@@ -387,15 +415,36 @@ describe("COMPLETED transition — editable received qty", () => {
     fireEvent.change(input, { target: { value: "10" } })
 
     const confirmBtn = screen.getByRole("button", { name: /confirm/i })
+    expect(confirmBtn).toBeDisabled()
+    fireEvent.change(screen.getByLabelText("Received Date"), { target: { value: "2026-05-15" } })
+    fireEvent.change(screen.getByLabelText("Actual Freight (IDR)"), { target: { value: "-1" } })
+    expect(await screen.findByText(/Enter zero or a positive amount/)).toBeInTheDocument()
+    expect(confirmBtn).toBeDisabled()
+    fireEvent.change(screen.getByLabelText("Actual Freight (IDR)"), { target: { value: "0" } })
     await userEvent.click(confirmBtn)
 
     expect(mockUpdateMutateAsync).toHaveBeenCalledWith({
       id: po.id,
       data: expect.objectContaining({
         status: "COMPLETED",
-        order_details: [{ id: "d1", received_qty: 10 }],
+        order_details: [{ id: "d1", received_qty: 10, received_date: "2026-05-15" }],
+        actual_shipping_fee: "0",
       }),
     })
+  })
+
+  it("omits blank actual freight and receipt dates when no stock arrives", async () => {
+    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [] }
+    mockUpdateMutateAsync.mockClear().mockResolvedValue({})
+    renderModal(true, "COMPLETED", {
+      ...mockPO, status: "DELIVERED", order_details: [makeDetail({ id: "d1" })],
+    })
+
+    expect(screen.getByText(/Estimated Freight.*4\.500\.000/)).toBeInTheDocument()
+    expect(screen.getByLabelText("Actual Freight (IDR)")).toHaveValue(null)
+    await userEvent.click(screen.getByRole("button", { name: /confirm/i }))
+
+    expect(mockUpdateMutateAsync).toHaveBeenCalledWith({ id: mockPO.id, data: { status: "COMPLETED" } })
   })
 })
 

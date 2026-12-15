@@ -3,7 +3,11 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Input } from '../../components/ui/input'
 import { Button } from '../../components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
-import { useAllVariants, useWarehouses, useBulkUpdateInventory } from '../../hooks/api/inventory'
+import { useAllVariants, useWarehouses, useAdjustStock, useInventorySummary } from '../../hooks/api/inventory'
+import { adjustmentDelta, indexStockSummary, prepareBulkStockUpdates, stockAdjustmentError, type StockCostInput } from '../../hooks/inventory/stockHelpers'
+import { ErrorState, Loading } from '../../components/ui/queryPrimitives'
+import type { StockAdjustmentType } from '../../types/inventory'
+import { StockCostFields } from './Stock/StockCostFields'
 import { toast } from '../../lib/toast'
 
 interface VariantComboboxProps {
@@ -85,9 +89,12 @@ interface Row {
   id: number
   variant_id: string
   warehouse_id: string
-  qty: number
-  type: 'replace' | 'add' | 'min'
+  qty: string
+  type: StockAdjustmentType
+  cost: StockCostInput
 }
+
+const newRow = (id: number): Row => ({ id, variant_id: '', warehouse_id: '', qty: '', type: 'set', cost: {} })
 
 interface Props {
   open: boolean
@@ -97,27 +104,29 @@ interface Props {
 export function BulkStockModal({ open, onClose }: Props) {
   const { data: variantsData } = useAllVariants()
   const { data: warehousesData } = useWarehouses()
-  const bulkMutation = useBulkUpdateInventory()
-  const [rows, setRows] = useState<Row[]>([{ id: 1, variant_id: '', warehouse_id: '', qty: 0, type: 'replace' }])
+  const bulkMutation = useAdjustStock()
+  const summaryQuery = useInventorySummary()
+  const summary = indexStockSummary(summaryQuery?.data)
+  const [rows, setRows] = useState<Row[]>([newRow(1)])
   const [result, setResult] = useState<{ successful: number; failed: number } | null>(null)
   const [showPreview, setShowPreview] = useState(true)
-  const validRows = rows.filter(r => r.variant_id && r.warehouse_id && r.qty > 0)
+  const { complete, mixedWarehouses, duplicateVariants, missingStock, updates } = prepareBulkStockUpdates(rows, summary)
 
   const variants = variantsData?.results ?? []
   const warehouses = warehousesData?.results ?? []
 
   const handleClose = () => {
-    setRows([{ id: 1, variant_id: '', warehouse_id: '', qty: 0, type: 'replace' }])
+    setRows([newRow(1)])
     setResult(null)
     onClose()
   }
 
   const addRow = () => {
-    setRows([...rows, { id: Date.now(), variant_id: '', warehouse_id: '', qty: 0, type: 'replace' }])
+    setRows([...rows, newRow(Date.now())])
   }
 
-  const updateRow = (id: number, field: keyof Row, value: string | number) => {
-    setRows(rows.map(r => r.id === id ? { ...r, [field]: value } : r))
+  const updateRow = (id: number, change: Partial<Row>) => {
+    setRows(rows.map(r => r.id === id ? { ...r, ...change } : r))
   }
 
   const removeRow = (id: number) => {
@@ -125,23 +134,14 @@ export function BulkStockModal({ open, onClose }: Props) {
   }
 
   const handleSubmit = async () => {
-    const validRows = rows.filter(r => r.variant_id && r.warehouse_id && r.qty > 0)
-    if (validRows.length === 0) {
-      toast.error('No valid rows')
-      return
-    }
+    if (!updates) return
     try {
-      const updates = validRows.map(r => ({
-        variant_id: r.variant_id,
-        warehouse_id: r.warehouse_id,
-        qty: r.qty,
-        type: r.type,
-      }))
       const res = await bulkMutation.mutateAsync(updates)
       setResult({ successful: res.summary?.successful ?? 0, failed: res.summary?.failed ?? 0 })
       toast.success(`Updated ${res.summary?.successful ?? 0} stocks`)
-    } catch {
-      toast.error('Failed to update inventory')
+      setRows([newRow(1)])
+    } catch (error) {
+      toast.error(stockAdjustmentError(error))
     }
   }
 
@@ -160,21 +160,27 @@ export function BulkStockModal({ open, onClose }: Props) {
                   <th className="text-left p-2">Warehouse</th>
                   <th className="text-left p-2">Type</th>
                   <th className="text-left p-2">Qty</th>
+                  <th className="text-left p-2">Cost or Reason</th>
                   <th className="p-2"></th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row) => (
+                {rows.map(row => {
+                  const variant = summary.get(row.variant_id)
+                  const current = variant?.warehouse_stocks[row.warehouse_id] ?? 0
+                  const delta = row.qty.trim() && (row.type !== 'set' || variant)
+                    ? adjustmentDelta(row.type, Number(row.qty), current) : 0
+                  return (
                   <tr key={row.id} className="border-b">
                     <td className="p-1">
                       <VariantCombobox
                         value={row.variant_id}
-                        onChange={(v) => updateRow(row.id, 'variant_id', v)}
+                        onChange={variant_id => updateRow(row.id, { variant_id, cost: {} })}
                         variants={variants}
                       />
                     </td>
                     <td className="p-1">
-                      <Select value={row.warehouse_id} onValueChange={(v) => updateRow(row.id, 'warehouse_id', v)}>
+                      <Select value={row.warehouse_id} onValueChange={warehouse_id => updateRow(row.id, { warehouse_id })}>
                         <SelectTrigger className="w-[150px]"><SelectValue placeholder="Select" /></SelectTrigger>
                         <SelectContent>
                           {warehouses.map(w => (
@@ -184,10 +190,10 @@ export function BulkStockModal({ open, onClose }: Props) {
                       </Select>
                     </td>
                     <td className="p-1">
-                      <Select value={row.type} onValueChange={(v) => updateRow(row.id, 'type', v)}>
+                      <Select value={row.type} onValueChange={(type: StockAdjustmentType) => updateRow(row.id, { type })}>
                         <SelectTrigger className="w-[100px]"><SelectValue /></SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="replace">Set</SelectItem>
+                          <SelectItem value="set">Set</SelectItem>
                           <SelectItem value="add">Add</SelectItem>
                           <SelectItem value="min">Remove</SelectItem>
                         </SelectContent>
@@ -196,10 +202,16 @@ export function BulkStockModal({ open, onClose }: Props) {
                     <td className="p-1">
                       <Input
                         type="number"
+                        aria-label="Qty"
+                        min={0}
                         value={row.qty}
-                        onChange={(e) => updateRow(row.id, 'qty', parseInt(e.target.value) || 0)}
+                        onChange={e => updateRow(row.id, { qty: e.target.value })}
                         className="w-[80px]"
                       />
+                    </td>
+                    <td className="p-1">
+                      <StockCostFields delta={delta} value={row.cost} latestCost={variant?.latest_layer_unit_cost}
+                        onChange={cost => updateRow(row.id, { cost })} />
                     </td>
                     <td className="p-1">
                       <Button variant="ghost" size="sm" onClick={() => removeRow(row.id)} disabled={rows.length <= 1}>
@@ -207,33 +219,39 @@ export function BulkStockModal({ open, onClose }: Props) {
                       </Button>
                     </td>
                   </tr>
-                ))}
+                  )
+                })}
               </tbody>
             </table>
           </div>
           <Button variant="outline" onClick={addRow}>+ Add Row</Button>
+          {summaryQuery?.isLoading && <Loading />}
+          {summaryQuery?.isError && <ErrorState error={summaryQuery.error} onRetry={summaryQuery.refetch} compact />}
+          {missingStock && summaryQuery?.isSuccess && <p role="alert">Current stock is unavailable for one or more Set rows.</p>}
+          {mixedWarehouses && <p role="alert">Choose the same warehouse for all rows.</p>}
+          {duplicateVariants && <p role="alert">Enter one change per variant.</p>}
           {result && (
             <div className="p-3 bg-muted rounded-lg">
               <p>Successful: {result.successful}</p>
               <p>Failed: {result.failed}</p>
             </div>
           )}
-          {validRows.length > 0 && (
+          {complete.length > 0 && (
             <div className="rounded-md border">
               <button
                 type="button"
                 onClick={() => setShowPreview(v => !v)}
                 className="flex w-full items-center justify-between px-3 py-2 text-sm font-medium text-left"
               >
-                <span>{validRows.length} change{validRows.length !== 1 ? 's' : ''} ready</span>
+                <span>{complete.length} change{complete.length !== 1 ? 's' : ''} ready</span>
                 <span className="text-muted-foreground text-xs">{showPreview ? 'Hide ▲' : 'Show ▼'}</span>
               </button>
               {showPreview && (
                 <div className="border-t divide-y max-h-48 overflow-y-auto">
-                  {validRows.map(row => {
+                  {complete.map(row => {
                     const variant = variants.find(v => v.id === row.variant_id)
                     const warehouse = warehouses.find(w => w.id === row.warehouse_id)
-                    const typeLabel = row.type === 'replace' ? 'Set' : row.type === 'add' ? 'Add' : 'Remove'
+                    const typeLabel = row.type === 'set' ? 'Set' : row.type === 'add' ? 'Add' : 'Remove'
                     return (
                       <div key={row.id} className="flex items-center justify-between px-3 py-1.5 text-sm">
                         <div className="min-w-0">
@@ -257,7 +275,7 @@ export function BulkStockModal({ open, onClose }: Props) {
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={handleClose}>Cancel</Button>
-          <Button onClick={handleSubmit} disabled={bulkMutation.isPending || validRows.length === 0}>
+          <Button onClick={handleSubmit} disabled={bulkMutation.isPending || !updates}>
             {bulkMutation.isPending ? 'Updating...' : 'Update Stock'}
           </Button>
         </DialogFooter>
