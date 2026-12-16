@@ -61,8 +61,31 @@ jobs:
           ghcr.io/google/osv-scanner:v2.7.1@sha256:a70ffffc2bfd33482953e5d6b64c6fcdb30239717a07b0f0d3ab2859ce3e4cde
           scan source --offline --lockfile=/repo/package-lock.json
 
+  workflow-changes:
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.changes.outputs.changed }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: changes
+        shell: bash
+        run: |
+          # Compare the merge base with the PR head.
+          changed_files=$(git diff --name-only --no-renames HEAD^1...HEAD^2 -- .github/workflows/)
+          if [[ -n "$changed_files" ]]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
   workflow-security:
     name: GitHub Actions checks
+    needs: workflow-changes
+    if: ${{ needs['workflow-changes'].outputs.changed == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -81,17 +104,21 @@ jobs:
   ci-passed:
     name: ci-passed
     runs-on: ubuntu-latest
-    needs: [checks, gitleaks, osv-scanner, workflow-security]
+    needs: [checks, gitleaks, osv-scanner, workflow-changes, workflow-security]
     if: ${{ always() }}
     steps:
-      - name: Require every CI job to succeed
+      - name: Require applicable CI jobs to succeed
         env:
           CHECKS_RESULT: ${{ needs.checks.result }}
           GITLEAKS_RESULT: ${{ needs.gitleaks.result }}
           OSV_RESULT: ${{ needs['osv-scanner'].result }}
+          WORKFLOW_CHANGES_RESULT: ${{ needs['workflow-changes'].result }}
+          EXPECTED_WORKFLOW_CHANGES_RESULT: ${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}
           WORKFLOW_SECURITY_RESULT: ${{ needs['workflow-security'].result }}
+          EXPECTED_WORKFLOW_SECURITY_RESULT: ${{ (github.event_name != 'pull_request' || needs['workflow-changes'].outputs.changed == 'false') && 'skipped' || 'success' }}
         run: >-
           test "$CHECKS_RESULT" = success &&
           test "$GITLEAKS_RESULT" = success &&
           test "$OSV_RESULT" = success &&
-          test "$WORKFLOW_SECURITY_RESULT" = success
+          test "$WORKFLOW_CHANGES_RESULT" = "$EXPECTED_WORKFLOW_CHANGES_RESULT" &&
+          test "$WORKFLOW_SECURITY_RESULT" = "$EXPECTED_WORKFLOW_SECURITY_RESULT"
