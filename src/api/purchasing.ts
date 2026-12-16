@@ -35,9 +35,10 @@ export const updatePurchaseOrder = (id: string, data: Record<string, unknown>) =
 export const advancePOStatus = (id: string, status: string) =>
   http.post<unknown>(`/purchase-order/${id}/advance_status/`, { status })
 
-export const checkPOTransition = (id: string, targetStatus: string) =>
+export const checkPOTransition = (id: string, targetStatus: string, orderDetails?: { id: string; received_qty: number }[]) =>
   http.post<TransitionCheckResult>(`/purchase-order/${id}/check_transition/`, {
     status: targetStatus,
+    ...(orderDetails ? { order_details: orderDetails } : {}),
   })
 
 export const getReplenishment = (params?: { warehouse_id?: string }) =>

@@ -38,8 +38,8 @@ export const useCreatePurchaseOrder = (onCreated?: (id: string) => void) => {
 
 export const useCheckPOTransition = () =>
   useMutation({
-    mutationFn: ({ id, status }: { id: string; status: string }) =>
-      checkPOTransition(id, status),
+    mutationFn: ({ id, status, order_details }: { id: string; status: string; order_details?: { id: string; received_qty: number }[] }) =>
+      checkPOTransition(id, status, order_details),
   })
 
 export const useAdvancePOStatus = () => {

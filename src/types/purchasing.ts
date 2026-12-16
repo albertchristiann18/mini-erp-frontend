@@ -132,6 +132,7 @@ export interface TransitionCheckResult {
   missing_fields: TransitionMissingField[]
   warnings: TransitionWarning[]
   error?: string
+  short_receipts?: { detail_id: string; shortfall_amount: string }[]
 }
 
 export interface ReplenishmentItem {
