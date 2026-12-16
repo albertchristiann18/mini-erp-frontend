@@ -1,20 +1,22 @@
 import { render, screen, fireEvent } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { vi, it, expect, describe } from "vitest"
+import { vi, it, expect, describe, afterEach } from "vitest"
 import { StatusAdvanceModal } from "../StatusAdvanceModal"
 import { toast } from "../../../lib/toast"
 import type { PurchaseOrder, PurchaseOrderDetail, POStatus } from "../../../types/purchasing"
 
 const mockCheckMutate = vi.fn()
 const mockUpdateMutateAsync = vi.fn()
-let mockCheckResult: { can_transition: boolean; target_status: POStatus; missing_fields: { field: string; label: string; section: string; message: string }[] }
+let mockCheckPending = false
+afterEach(() => { mockCheckPending = false })
+let mockCheckResult: { can_transition: boolean; target_status: POStatus; missing_fields: { field: string; label: string; section: string; message: string }[]; short_receipts?: { detail_id: string; shortfall_amount: string }[] }
 
 vi.mock("../../../hooks/api/usePurchasing", () => ({
   useCheckPOTransition: () => ({
     mutate: mockCheckMutate,
     data: mockCheckResult,
-    isPending: false,
+    isPending: mockCheckPending,
   }),
   useUpdatePurchaseOrder: () => ({
     mutateAsync: mockUpdateMutateAsync,
@@ -253,8 +255,103 @@ it("Confirm button enabled after selecting a currency for ORDERED", async () => 
 })
 
 describe("COMPLETED transition — editable received qty", () => {
-  it("defaults to showing only rows where received qty differs from ordered qty, with a Show all control", () => {
+  it("displays a large shortfall without losing cents", () => {
+    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [], short_receipts: [{ detail_id: "d1", shortfall_amount: "9999999999999999.99" }] }
+    renderModal(true, "COMPLETED", {
+      ...mockPO, status: "DELIVERED", order_details: [makeDetail({ id: "d1", received_qty: 8, remarks: "Missing" })],
+    })
+    expect(screen.getByText(/9\.999\.999\.999\.999\.999,99/)).toBeInTheDocument()
+  })
+
+  it("uses the latest preview amount when the credit amount was not edited", async () => {
+    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [], short_receipts: [{ detail_id: "d1", shortfall_amount: "25.00" }] }
+    mockUpdateMutateAsync.mockClear().mockResolvedValue({})
+    const po = { ...mockPO, status: "DELIVERED" as const, order_details: [makeDetail({ id: "d1", received_qty: 8, remarks: "Missing" })] }
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const modal = () => <QueryClientProvider client={qc}><StatusAdvanceModal open onClose={vi.fn()} po={po} targetStatus="COMPLETED" /></QueryClientProvider>
+    const { rerender } = render(modal())
+    await userEvent.selectOptions(screen.getByLabelText("Resolution for Variant d1"), "CREDIT")
+    mockCheckResult = { ...mockCheckResult, short_receipts: [{ detail_id: "d1", shortfall_amount: "15.00" }] }
+    rerender(modal())
+    expect(screen.getByLabelText("Credit amount for Variant d1")).toHaveValue("15.00")
+    await userEvent.click(screen.getByRole("button", { name: /confirm/i }))
+    expect(mockUpdateMutateAsync).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ short_receipts: [{ detail_id: "d1", resolution: "CREDIT", credit_amount: "15.00" }] }) }))
+  })
+
+  it("keeps quantities editable while a completion preview is pending", () => {
+    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [], short_receipts: [] }
+    mockCheckPending = true
+    renderModal(true, "COMPLETED", {
+      ...mockPO, status: "DELIVERED", order_details: [makeDetail({ id: "d1", received_qty: 8 })],
+    })
+    expect(screen.getByDisplayValue("8")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /confirm/i })).toBeDisabled()
+    mockCheckPending = false
+  })
+
+  it("blocks completion and offers retry when the preview has no short receipt data", async () => {
     mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [] }
+    mockCheckMutate.mockClear()
+    renderModal(true, "COMPLETED", {
+      ...mockPO, status: "DELIVERED", order_details: [makeDetail({ id: "d1" })],
+    })
+
+    expect(screen.getByRole("button", { name: /confirm/i })).toBeDisabled()
+    await userEvent.click(screen.getByRole("button", { name: /retry/i }))
+    expect(mockCheckMutate).toHaveBeenCalledTimes(2)
+  })
+
+  it("requires a short receipt choice and sends the edited credit amount", async () => {
+    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [], short_receipts: [{ detail_id: "d1", shortfall_amount: "25.00" }] }
+    mockUpdateMutateAsync.mockClear().mockResolvedValue({})
+    renderModal(true, "COMPLETED", {
+      ...mockPO, status: "DELIVERED", order_details: [makeDetail({ id: "d1", received_qty: 8, remarks: "Missing" })],
+    })
+
+    const confirm = screen.getByRole("button", { name: /confirm/i })
+    expect(confirm).toBeDisabled()
+    await userEvent.selectOptions(screen.getByLabelText("Resolution for Variant d1"), "CREDIT")
+    const amount = screen.getByLabelText("Credit amount for Variant d1")
+    expect(amount).toHaveValue("25.00")
+    await userEvent.clear(amount)
+    await userEvent.type(amount, "30.00")
+    await userEvent.click(confirm)
+    expect(mockUpdateMutateAsync).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ short_receipts: [{ detail_id: "d1", resolution: "CREDIT", credit_amount: "30.00" }] }),
+    }))
+  })
+
+  it("preserves the credit choice when the server rejects short receipts", async () => {
+    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [], short_receipts: [{ detail_id: "d1", shortfall_amount: "25.00" }] }
+    mockUpdateMutateAsync.mockRejectedValueOnce({ message: "Invalid", fieldErrors: { short_receipts: "Credit rejected" } })
+    renderModal(true, "COMPLETED", {
+      ...mockPO, status: "DELIVERED", order_details: [makeDetail({ id: "d1", received_qty: 8, remarks: "Missing" })],
+    })
+    await userEvent.selectOptions(screen.getByLabelText("Resolution for Variant d1"), "CREDIT")
+    const amount = screen.getByLabelText("Credit amount for Variant d1")
+    await userEvent.clear(amount)
+    await userEvent.type(amount, "30.00")
+    await userEvent.click(screen.getByRole("button", { name: /confirm/i }))
+    expect(toast.error).toHaveBeenCalledWith("Credit rejected")
+    expect(screen.getByLabelText("Credit amount for Variant d1")).toHaveValue("30.00")
+  })
+
+  it("previews the proposed cumulative receipt after quantity changes", () => {
+    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [], short_receipts: [] }
+    mockCheckMutate.mockClear()
+    renderModal(true, "COMPLETED", {
+      ...mockPO, status: "DELIVERED", order_details: [makeDetail({ id: "d1", received_qty: 8 })],
+    })
+
+    fireEvent.change(screen.getByDisplayValue("8"), { target: { value: "9" } })
+
+    expect(mockCheckMutate).toHaveBeenLastCalledWith(expect.objectContaining({
+      id: mockPO.id, status: "COMPLETED", order_details: [{ id: "d1", received_qty: 9 }],
+    }))
+  })
+
+  it("defaults to showing only rows where received qty differs from ordered qty, with a Show all control", () => {
+    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [], short_receipts: [] }
     const po: PurchaseOrder = {
       ...mockPO,
       status: "DELIVERED",
@@ -273,7 +370,7 @@ describe("COMPLETED transition — editable received qty", () => {
   })
 
   it("renders every row directly, with no Show all toggle, once flagged rows exceed 20", () => {
-    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [] }
+    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [], short_receipts: [] }
     const flagged = Array.from({ length: 21 }, (_, i) =>
       makeDetail({ id: `f${i}`, ordered_qty: 10, received_qty: 5 }),
     )
@@ -290,7 +387,7 @@ describe("COMPLETED transition — editable received qty", () => {
   })
 
   it("recomputes the discrepancy warning live as qty is edited", () => {
-    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [] }
+    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [], short_receipts: [] }
     const po: PurchaseOrder = {
       ...mockPO,
       status: "DELIVERED",
@@ -309,7 +406,7 @@ describe("COMPLETED transition — editable received qty", () => {
   })
 
   it("shows a distinct over-receipt warning (not the under-receipt one) when an item is over-received", () => {
-    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [] }
+    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [], short_receipts: [] }
     const po: PurchaseOrder = {
       ...mockPO,
       status: "DELIVERED",
@@ -330,7 +427,7 @@ describe("COMPLETED transition — editable received qty", () => {
   })
 
   it("does not show a warning for an over-receipt row's remarks-satisfied confirm-anyway line while remarks is still unresolved", () => {
-    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [] }
+    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [], short_receipts: [] }
     const po: PurchaseOrder = {
       ...mockPO,
       status: "DELIVERED",
@@ -346,7 +443,7 @@ describe("COMPLETED transition — editable received qty", () => {
   })
 
   it("shows the confirm-anyway reassurance for an over-receipt row once its remarks is filled", () => {
-    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [] }
+    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [], short_receipts: [] }
     const po: PurchaseOrder = {
       ...mockPO,
       status: "DELIVERED",
@@ -362,7 +459,7 @@ describe("COMPLETED transition — editable received qty", () => {
   })
 
   it("shows no warning at all for a row whose received qty matches ordered qty", () => {
-    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [] }
+    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [], short_receipts: [] }
     const po: PurchaseOrder = {
       ...mockPO,
       status: "DELIVERED",
@@ -402,7 +499,7 @@ describe("COMPLETED transition — editable received qty", () => {
   })
 
   it("sends the new receipt batch date and the zero actual freight bill on completion", async () => {
-    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [] }
+    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [], short_receipts: [] }
     mockUpdateMutateAsync.mockResolvedValue({})
     const po: PurchaseOrder = {
       ...mockPO,
@@ -434,7 +531,7 @@ describe("COMPLETED transition — editable received qty", () => {
   })
 
   it("omits blank actual freight and receipt dates when no stock arrives", async () => {
-    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [] }
+    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [], short_receipts: [] }
     mockUpdateMutateAsync.mockClear().mockResolvedValue({})
     renderModal(true, "COMPLETED", {
       ...mockPO, status: "DELIVERED", order_details: [makeDetail({ id: "d1" })],
@@ -444,13 +541,13 @@ describe("COMPLETED transition — editable received qty", () => {
     expect(screen.getByLabelText("Actual Freight (IDR)")).toHaveValue(null)
     await userEvent.click(screen.getByRole("button", { name: /confirm/i }))
 
-    expect(mockUpdateMutateAsync).toHaveBeenCalledWith({ id: mockPO.id, data: { status: "COMPLETED" } })
+    expect(mockUpdateMutateAsync).toHaveBeenCalledWith({ id: mockPO.id, data: { status: "COMPLETED", short_receipts: [] } })
   })
 })
 
 describe("COMPLETED transition — remarks for qty discrepancy", () => {
   it("renders a remarks input for every row, including the row where received qty matches ordered qty", () => {
-    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [] }
+    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [], short_receipts: [] }
     const po: PurchaseOrder = {
       ...mockPO,
       status: "DELIVERED",
@@ -463,7 +560,7 @@ describe("COMPLETED transition — remarks for qty discrepancy", () => {
   })
 
   it("does not block Confirm when a non-discrepant row's remarks is left empty", () => {
-    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [] }
+    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [], short_receipts: [] }
     const po: PurchaseOrder = {
       ...mockPO,
       status: "DELIVERED",
@@ -479,7 +576,7 @@ describe("COMPLETED transition — remarks for qty discrepancy", () => {
   })
 
   it("renders a remarks input for an under-receipt row and gates Confirm until it is filled", async () => {
-    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [] }
+    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [], short_receipts: [] }
     const po: PurchaseOrder = {
       ...mockPO,
       status: "DELIVERED",
@@ -498,7 +595,7 @@ describe("COMPLETED transition — remarks for qty discrepancy", () => {
   })
 
   it("gates Confirm on remarks for an over-receipt row (not just under-receipt)", () => {
-    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [] }
+    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [], short_receipts: [] }
     const po: PurchaseOrder = {
       ...mockPO,
       status: "DELIVERED",
@@ -521,7 +618,7 @@ describe("COMPLETED transition — remarks for qty discrepancy", () => {
   })
 
   it("does not require a fresh remarks entry when the row's already-stored remarks is non-empty", () => {
-    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [] }
+    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [], short_receipts: [] }
     const po: PurchaseOrder = {
       ...mockPO,
       status: "DELIVERED",
@@ -537,7 +634,7 @@ describe("COMPLETED transition — remarks for qty discrepancy", () => {
   })
 
   it("includes remarks in the order_details payload alongside received_qty on confirm", async () => {
-    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [] }
+    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [], short_receipts: [] }
     mockUpdateMutateAsync.mockResolvedValue({})
     const po: PurchaseOrder = {
       ...mockPO,
@@ -562,7 +659,7 @@ describe("COMPLETED transition — remarks for qty discrepancy", () => {
   })
 
   it("sends both received_qty and remarks when both are edited for a discrepant row", async () => {
-    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [] }
+    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [], short_receipts: [] }
     mockUpdateMutateAsync.mockResolvedValue({})
     const po: PurchaseOrder = {
       ...mockPO,
@@ -591,7 +688,7 @@ describe("COMPLETED transition — remarks for qty discrepancy", () => {
   })
 
   it("surfaces the real backend field error if a remarks-missing submission somehow reaches the server", async () => {
-    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [] }
+    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [], short_receipts: [] }
     mockUpdateMutateAsync.mockRejectedValue({
       status: 400,
       message: "Validation failed.",
@@ -617,7 +714,7 @@ describe("COMPLETED transition — remarks for qty discrepancy", () => {
 
 describe("Confirm error handling — surfaces normalized ApiError", () => {
   it("toasts the order_details field error over the generic message when fieldErrors is present", async () => {
-    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [] }
+    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [], short_receipts: [] }
     mockUpdateMutateAsync.mockRejectedValue({
       status: 400,
       message: "Validation failed.",

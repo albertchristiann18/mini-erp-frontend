@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react"
-import { useController, useForm } from "react-hook-form"
+import { useController, useForm, useWatch } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../../components/ui/dialog"
@@ -11,11 +11,12 @@ import { useCompletedItemsEdit } from "../../hooks/purchasing/useCompletedItemsE
 import { isReceiptIncrease } from "../../hooks/purchasing/purchaseOrderDetailHelpers"
 import { formatIDR, formatDate } from "../../lib/utils"
 import { toast } from "../../lib/toast"
-import { REQUIRED_FIELDS } from "./StatusAdvanceModal/fieldConfig"
+import { REQUIRED_FIELDS, choicesSchema, creditSchema } from "./StatusAdvanceModal/fieldConfig"
 import { RequiredFieldsList } from "./StatusAdvanceModal/RequiredFieldsList"
 import { CompletedItemsTable } from "./StatusAdvanceModal/CompletedItemsTable"
 import { TransitionWarningsPanel } from "./StatusAdvanceModal/TransitionWarningsPanel"
 import { ReceiptDateField } from "./ReceiptDateField"
+import { ShortReceiptChoices } from "./StatusAdvanceModal/ShortReceiptChoices"
 import type { PurchaseOrder, POStatus } from "../../types/purchasing"
 import type { ApiError } from "../../lib/errors"
 
@@ -36,16 +37,28 @@ interface Props {
   targetStatus: POStatus
 }
 
-export function StatusAdvanceModal({ open, onClose, po, targetStatus }: Props) {
+export function StatusAdvanceModal(props: Props) {
+  return props.open ? <StatusAdvanceModalSession key={`${props.po.id}:${props.targetStatus}`} {...props} /> : null
+}
+
+function StatusAdvanceModalSession({ open, onClose, po, targetStatus }: Props) {
   const checkMutation = useCheckPOTransition()
   const updateMutation = useUpdatePurchaseOrder()
   const [formValues, setFormValues] = useState<Record<string, string | File>>({})
   const [receiptDate, setReceiptDate] = useState("")
+  const choicesForm = useForm<z.infer<typeof choicesSchema>>({ resolver: zodResolver(choicesSchema), defaultValues: { choices: {} } })
+  const choices = useWatch({ control: choicesForm.control, name: "choices" })
   const { control, reset: resetFreight, setError: setFreightError } = useForm({
     resolver: zodResolver(freightSchema), mode: "onChange", defaultValues: { actual_shipping_fee: "" },
   })
   const { field: freight, fieldState: { error: freightError } } = useController({ control, name: "actual_shipping_fee" })
   const completedItems = useCompletedItemsEdit(targetStatus === "COMPLETED" ? po.order_details : undefined)
+
+  const preview = (quantities = completedItems.editedQty) => checkMutation.mutate({
+    id: po.id, status: targetStatus,
+    order_details: completedItems.getChangedOrderDetails(quantities).flatMap(item =>
+      item.received_qty === undefined ? [] : [{ id: item.id, received_qty: item.received_qty }]),
+  })
 
   const setField = (field: string, value: string | File) =>
     setFormValues(prev => ({ ...prev, [field]: value }))
@@ -102,11 +115,21 @@ export function StatusAdvanceModal({ open, onClose, po, targetStatus }: Props) {
     .map(item => item.id))
   const needsReceiptDate = newReceipts.size > 0 || pendingDelivery.some(item => !item.received_date)
   const freightValid = freightSchema.safeParse({ actual_shipping_fee: freight.value }).success
+  const shortReceipts = checkMutation.data?.short_receipts ?? []
+  const choicesValid = shortReceipts.every(row => {
+    const choice = choices[row.detail_id]
+    return choice?.resolution && (choice.resolution !== "CREDIT" || creditSchema.safeParse(choice.credit_amount ?? row.shortfall_amount).success)
+  })
   const canConfirm = (checkMutation.data?.can_transition || allMissingFilled) && !completedItems.hasUnresolvedRemarks
-    && (!needsReceiptDate || !!receiptDate) && freightValid
+    && (!needsReceiptDate || !!receiptDate) && freightValid && choicesValid
+    && (targetStatus !== "COMPLETED" || (!checkMutation.isPending && Array.isArray(checkMutation.data?.short_receipts)))
 
   const handleConfirm = async () => {
     const payload: Record<string, unknown> = { status: targetStatus }
+    if (targetStatus === "COMPLETED") payload.short_receipts = shortReceipts.map(row => ({
+      detail_id: row.detail_id, resolution: choices[row.detail_id].resolution,
+      ...(choices[row.detail_id].resolution === "CREDIT" ? { credit_amount: choices[row.detail_id].credit_amount ?? row.shortfall_amount } : {}),
+    }))
     for (const [key, value] of Object.entries(formValues)) {
       if (value !== "" && value !== null && value !== undefined) {
         payload[key] = value
@@ -130,7 +153,7 @@ export function StatusAdvanceModal({ open, onClose, po, targetStatus }: Props) {
       const apiError = err as ApiError
       const freightMessage = apiError.fieldErrors?.actual_shipping_fee
       if (freightMessage) setFreightError("actual_shipping_fee", { message: freightMessage })
-      else toast.error(apiError.fieldErrors?.order_details ?? apiError.message)
+      else toast.error(apiError.fieldErrors?.short_receipts ?? apiError.fieldErrors?.order_details ?? apiError.message)
     }
   }
 
@@ -142,7 +165,11 @@ export function StatusAdvanceModal({ open, onClose, po, targetStatus }: Props) {
         </DialogHeader>
 
         <div className="space-y-4">
-          {checkMutation.isPending ? (
+          {targetStatus === "COMPLETED" && !checkMutation.isPending && !Array.isArray(checkMutation.data?.short_receipts) && (
+            <div role="alert">{checkMutation.data?.error ?? checkMutation.error?.message ?? "Unable to check short receipts."} <Button type="button" onClick={() => preview()}>Retry</Button></div>
+          )}
+          {targetStatus === "COMPLETED" && checkMutation.isPending && <p role="status">Checking short receipts...</p>}
+          {checkMutation.isPending && targetStatus !== "COMPLETED" ? (
             <div className="text-center text-muted-foreground py-8">Checking requirements...</div>
           ) : (
             <>
@@ -187,11 +214,18 @@ export function StatusAdvanceModal({ open, onClose, po, targetStatus }: Props) {
                   showAll={completedItems.showAll}
                   onShowAll={() => completedItems.setShowAll(true)}
                   editedQty={completedItems.editedQty}
-                  onSetQty={completedItems.setQty}
+                  onSetQty={(id, value) => {
+                    completedItems.setQty(id, value)
+                    preview({ ...completedItems.editedQty, [id]: value })
+                  }}
                   editedRemarks={completedItems.editedRemarks}
                   onSetRemarks={completedItems.setRemarks}
                   discrepantRowIds={completedItems.discrepantRowIds}
                   />
+                  {!checkMutation.isPending && Array.isArray(checkMutation.data?.short_receipts) && shortReceipts.length === 0 && <p>No paid shortfalls.</p>}
+                  {shortReceipts.map(row => <ShortReceiptChoices key={row.detail_id} row={row}
+                    name={completedItems.rows.find(item => item.id === row.detail_id)?.product_variant_name ?? row.detail_id}
+                    control={choicesForm.control} />)}
                 </>
               )}
             </>

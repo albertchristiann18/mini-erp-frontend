@@ -1,4 +1,11 @@
 import { HEADER_FIELD_CONFIG } from "../PurchaseOrderDetail/headerFieldConfig"
+import { z } from "zod"
+
+export const creditSchema = z.string().regex(/^\d{1,16}(?:\.\d{1,2})?$/,
+  "Enter zero or a positive amount with up to 16 whole digits and two decimal places.")
+export const choicesSchema = z.object({ choices: z.record(z.string(), z.object({
+  resolution: z.enum(["", "SPREAD", "CREDIT", "LOSS"]), credit_amount: z.string().optional(),
+})) })
 
 export type FieldConfig = {
   field: string

@@ -101,10 +101,10 @@ export function useCompletedItemsEdit(orderDetails: PurchaseOrderDetail[] | unde
     [rows, editedQty, editedRemarks],
   )
 
-  const getChangedOrderDetails = (): OrderDetailQtyChange[] => {
+  const getChangedOrderDetails = (quantities = editedQty): OrderDetailQtyChange[] => {
     const changes = new Map<string, OrderDetailQtyChange>()
 
-    for (const [id, value] of Object.entries(editedQty)) {
+    for (const [id, value] of Object.entries(quantities)) {
       if (value === '') continue
       const item = rows.find(r => r.id === id)
       if (item === undefined || Number(value) === (item.received_qty ?? 0)) continue
