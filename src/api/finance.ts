@@ -4,6 +4,7 @@ import type {
   DashboardKPIs, IncomeStatement, BalanceSheet, CashFlow, ExpenseSummary,
   FinanceCutoff, FinanceScopeOptions, RecapFilters, RecapListing,
   FinanceCashAccount, FinanceOpenings, FinanceOpeningsWrite, FinanceSubcategory, RecapRow, RecapWrite,
+  PnlIncomeStatement, PnlSalesExpenses, FinanceScope,
 } from '../types/finance'
 import type { PaginatedResponse } from '../types/inventory'
 import type { HeldShopeeOrder, ShopeeIncomeHold, ShopeeUploadResult } from '../types/finance'
@@ -69,6 +70,12 @@ export const getCashFlow = (params: { company_id: string; start_date: string; en
 export const getFinanceScopeOptions = () => http.get<FinanceScopeOptions>('/finance/scopes/')
 
 export const getFinanceCutoff = () => http.get<FinanceCutoff>('/finance/cutoff/')
+
+export const getPnlIncomeStatement = (scope: FinanceScope, period: string) =>
+  http.get<PnlIncomeStatement>('/finance/reports/income-statement/', { params: { scope, period } })
+
+export const getPnlSalesExpenses = (scope: FinanceScope, period: string) =>
+  http.get<PnlSalesExpenses>('/finance/reports/sales-expenses/', { params: { scope, period } })
 
 export const getRecap = (params: RecapFilters) => http.get<RecapListing>('/finance/recap/', { params })
 

@@ -33,6 +33,7 @@ const ExpensesPage = lazy(() => import('./pages/finance/ExpensesPage'))
 const AccountsPayablePage = lazy(() => import('./pages/finance/AccountsPayablePage'))
 const AccountsReceivablePage = lazy(() => import('./pages/finance/AccountsReceivablePage'))
 const ReportsPage = lazy(() => import('./pages/finance/ReportsPage'))
+const PnlReportsPage = lazy(() => import('./pages/finance/PnlReportsPage'))
 const RecapPage = lazy(() => import('./pages/finance/RecapPage'))
 const ShopeeUploadsPage = lazy(() => import('./pages/finance/ShopeeUploadsPage'))
 const ShopeeUploadFixPage = lazy(() => import('./pages/finance/ShopeeUploadFixPage'))
@@ -113,6 +114,8 @@ export default function App() {
                     <Route path="payable" element={<Suspense fallback={<Loading />}><AccountsPayablePage /></Suspense>} />
                     <Route path="receivable" element={<Suspense fallback={<Loading />}><AccountsReceivablePage /></Suspense>} />
                     <Route path="reports" element={<Suspense fallback={<Loading />}><ReportsPage /></Suspense>} />
+                    <Route path="reports/income-statement" element={<Suspense fallback={<Loading />}><PnlReportsPage section="income-statement" /></Suspense>} />
+                    <Route path="reports/sales-expenses" element={<Suspense fallback={<Loading />}><PnlReportsPage section="sales-expenses" /></Suspense>} />
                     <Route path="cash-transactions" element={<LegacyCashTransactionsRedirect />} />
                     <Route path="recap" element={<Suspense fallback={<Loading />}><RecapPage /></Suspense>} />
                     <Route path="shopee-uploads" element={<Suspense fallback={<Loading />}><ShopeeUploadsPage /></Suspense>} />

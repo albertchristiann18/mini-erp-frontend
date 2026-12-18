@@ -165,6 +165,30 @@ export interface RecapPeriodStatus {
   closed_at: string | null
 }
 
+export interface PnlReportHeader {
+  scope: FinanceScope
+  period: { start: string; end: string }
+  statuses: RecapPeriodStatus[]
+}
+
+export interface PnlIncomeStatement extends PnlReportHeader {
+  lines: { key: string; label: string; amount: `${number}`; entities: { entity: string; amount: `${number}` }[] }[]
+}
+
+export interface PnlSalesExpenses extends PnlReportHeader {
+  channels: {
+    channel: string; entity: string; gross: `${number}`; refunds: `${number}`; seller_vouchers: `${number}`
+    marketplace_fee: { total: `${number}`; items: { name: string; amount: `${number}` }[] }
+    pph22: `${number}`; return_cost: `${number}`; net: `${number}`
+  }[]
+  expenses: {
+    category: string; total: `${number}`
+    subcategories: { id: string | null; name: string; total: `${number}`; rows: {
+      id: string; entity: string; date: string; label: string; amount: `${number}`
+    }[] }[]
+  }[]
+}
+
 export interface RecapRow {
   id: string
   cash_account: string
