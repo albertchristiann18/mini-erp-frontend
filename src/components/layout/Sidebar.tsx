@@ -56,6 +56,7 @@ const navItems: NavItem[] = [
       { label: 'Accounts Payable', to: '/finance/payable' },
       { label: 'Accounts Receivable', to: '/finance/receivable' },
       { label: 'Reports', to: '/finance/reports' },
+      { label: 'Income Statement', to: '/finance/reports/income-statement' },
       { label: 'Recap Transactions', to: '/finance/recap' },
     ],
   },

@@ -1,5 +1,11 @@
 import type { FinanceCutoff } from '../../types/finance'
 
+const jakartaDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' })
+
+export function jakartaDay(value: string): string {
+  return jakartaDate.format(new Date(value))
+}
+
 export function shiftPeriod(period: string, offset: number): string {
   const date = new Date(`${period}-01T00:00:00Z`)
   date.setUTCMonth(date.getUTCMonth() + offset)

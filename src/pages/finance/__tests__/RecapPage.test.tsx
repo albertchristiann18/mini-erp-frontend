@@ -274,9 +274,11 @@ it('uses the next cutoff month after the company cutoff and retries a failed reg
   renderPage('')
   expect(await screen.findByText('Register unavailable')).toBeInTheDocument()
   expect(screen.getByLabelText('Period')).toHaveValue('2027-01')
-  const params = new URLSearchParams(screen.getByLabelText('Location').textContent ?? '')
-  expect(Object.fromEntries(params)).toEqual({
-    scope: 'entity:e1', period: '2027-01', from: '2026-02', to: '2027-01',
+  await waitFor(() => {
+    const params = new URLSearchParams(screen.getByLabelText('Location').textContent ?? '')
+    expect(Object.fromEntries(params)).toEqual({
+      scope: 'entity:e1', period: '2027-01', from: '2026-02', to: '2027-01',
+    })
   })
   await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
   expect(await screen.findByText('No Recap transactions match these filters.')).toBeInTheDocument()
@@ -292,9 +294,11 @@ it('keeps an explicit period usable when the cutoff lookup for the default range
 
   renderPage('?period=2026-02&from=2025-07&reference=123')
   expect(await screen.findByText('No Recap transactions match these filters.')).toBeInTheDocument()
-  const params = new URLSearchParams(screen.getByLabelText('Location').textContent ?? '')
-  expect(Object.fromEntries(params)).toEqual({
-    scope: 'entity:e1', period: '2026-02', from: '2025-07', reference: '123',
+  await waitFor(() => {
+    const params = new URLSearchParams(screen.getByLabelText('Location').textContent ?? '')
+    expect(Object.fromEntries(params)).toEqual({
+      scope: 'entity:e1', period: '2026-02', from: '2025-07', reference: '123',
+    })
   })
 })
 

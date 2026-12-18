@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { fixHeldShopeeOrders, getHeldShopeeOrders, getShopeeIncomeHolds, resolveShopeeIncomeHold, uploadShopeeFile } from '../../api/finance'
-import { getMarketplaceConnections } from '../../api/marketplace'
+import { getAllMarketplaceConnections } from '../../api/marketplace'
 import { useAuth } from '../../contexts/AuthContext'
 import { heldShopeeOrderKeys, recapKeys, shopeeIncomeHoldKeys, shopeeUploadChannelKeys } from '../../lib/financeKeys'
 import type { ApiError } from '../../lib/errors'
@@ -11,14 +11,7 @@ export const useShopeeUploadChannels = () => {
   const company = useAuth().user?.company_id
   return useQuery<MarketplaceConnection[], ApiError>({
     queryKey: shopeeUploadChannelKeys.list({ company }),
-    queryFn: async () => {
-      const channels: MarketplaceConnection[] = []
-      for (let page = 1; ; page += 1) {
-        const response = await getMarketplaceConnections(page)
-        channels.push(...response.results.filter(channel => channel.platform === 'SHOPEE' && channel.is_active))
-        if (!response.next) return channels
-      }
-    },
+    queryFn: async () => (await getAllMarketplaceConnections()).filter(channel => channel.platform === 'SHOPEE' && channel.is_active),
     enabled: !!company,
   })
 }
