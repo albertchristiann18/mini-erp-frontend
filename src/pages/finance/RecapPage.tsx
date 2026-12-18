@@ -5,6 +5,7 @@ import { Button } from '../../components/ui/button'
 import { Empty, ErrorState, Loading, QueryState } from '../../components/ui/queryPrimitives'
 import { useAuth } from '../../contexts/AuthContext'
 import { useFinanceCashAccounts, useFinanceOpenings, useFinanceSubcategories, useRecap } from '../../hooks/api/useRecap'
+import { useHeldShopeeOrders } from '../../hooks/api/useShopeeUploads'
 import { useRecapFilters } from '../../hooks/finance/useRecapFilters'
 import type { RecapRow } from '../../types/finance'
 import { FinanceReportHeader } from './FinanceReportHeader'
@@ -16,6 +17,8 @@ export default function RecapPage() {
   const { filters, updateFilter, scopes, cutoff, ready } = useRecapFilters()
   const [search] = useSearchParams()
   const { user } = useAuth()
+  const canUpload = user?.role === 'admin' || user?.role === 'finance'
+  const held = useHeldShopeeOrders(canUpload)
   const [editor, setEditor] = useState<{ context: string; row?: RecapRow }>()
   const entity = filters.scope.startsWith('entity:') ? filters.scope.slice(7) : ''
   const brand = filters.scope.startsWith('brand:') ? filters.scope.slice(6) : ''
@@ -42,12 +45,14 @@ export default function RecapPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">Recap Transactions</h1>
+        {canUpload && <Button asChild variant="outline"><Link to="/finance/shopee-uploads">Shopee uploads</Link></Button>}
         {canWrite && (
           <Button disabled={!accounts.some(account => account.is_active)} onClick={() => setEditor({ context })}>
             Add transaction
           </Button>
         )}
       </div>
+      {!!held.data?.count && canUpload && <p>{held.data.count} held orders. <Link to="/finance/shopee-uploads/fix">Fix</Link></p>}
       <FinanceReportHeader
         scope={filters.scope}
         scopes={scopes.data}

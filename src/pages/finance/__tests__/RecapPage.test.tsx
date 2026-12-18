@@ -43,7 +43,7 @@ const row = {
 
 function renderPage(search: string) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(
+  return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[`/finance/recap${search}`]}>
         <RecapPage />
@@ -53,8 +53,26 @@ function renderPage(search: string) {
   )
 }
 
+it('shows a Fix link while held orders remain and removes it when they are cleared', async () => {
+  auth.role = 'finance'
+  registerReferences()
+  let count = 1
+  server.use(
+    http.get(`${apiBaseUrl}/finance/held-orders/`, () => HttpResponse.json({ count, results: [] })),
+    http.get(`${apiBaseUrl}/finance/recap/`, () => HttpResponse.json(emptyListing)),
+  )
+  const first = renderPage('?scope=company&period=2026-02')
+  expect(await screen.findByRole('link', { name: 'Fix' })).toHaveAttribute('href', '/finance/shopee-uploads/fix')
+  first.unmount()
+  count = 0
+  renderPage('?scope=company&period=2026-02')
+  await screen.findByText('No Recap transactions match these filters.')
+  expect(screen.queryByRole('link', { name: 'Fix' })).toBeNull()
+})
+
 function registerReferences(hasOpenings = true) {
   server.use(
+    http.get(`${apiBaseUrl}/finance/held-orders/`, () => HttpResponse.json({ count: 0, results: [] })),
     http.get(`${apiBaseUrl}/finance/scopes/`, () => HttpResponse.json({
       brands: [{ id: 'b1', name: 'Example Brand' }],
       entities: [{ id: 'e1', name: 'Example Entity', brand_id: 'b1' }],

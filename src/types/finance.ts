@@ -218,3 +218,13 @@ export interface RecapWrite {
   amount: string
   to_account?: string
 }
+export interface ShopeeUploadResult {
+  created: number
+  updated: number
+  held: number
+  mismatches: number
+  warnings?: string[]
+}
+
+export interface HeldShopeeOrder { channel: string; order_number: string; unresolved_skus: string[] }
+export interface ShopeeIncomeHold { id: string; channel: string; order_number: string; hold_details: { type: string; amount?: string }[] }
