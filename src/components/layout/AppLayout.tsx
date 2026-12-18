@@ -20,6 +20,8 @@ const titleMap: Record<string, string> = {
   '/finance/receivable': 'Accounts Receivable',
   '/finance/reports': 'Financial Reports',
   '/finance/recap': 'Recap Transactions',
+  '/finance/shopee-uploads': 'Shopee Uploads',
+  '/finance/shopee-uploads/fix': 'Fix Held Orders',
   '/finance/openings': 'Opening Balances',
 }
 

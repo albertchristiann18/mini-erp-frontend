@@ -6,6 +6,23 @@ import type {
   FinanceCashAccount, FinanceOpenings, FinanceOpeningsWrite, FinanceSubcategory, RecapRow, RecapWrite,
 } from '../types/finance'
 import type { PaginatedResponse } from '../types/inventory'
+import type { HeldShopeeOrder, ShopeeIncomeHold, ShopeeUploadResult } from '../types/finance'
+
+export const uploadShopeeFile = (kind: 'pesanan' | 'penghasilan', channel: string, file: File) => {
+  const form = new FormData()
+  form.append('channel', channel)
+  form.append('file', file)
+  return http.post<ShopeeUploadResult>(`/finance/uploads/shopee/${kind}/`, form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
+}
+
+export const getHeldShopeeOrders = () => http.get<{ count: number; results: HeldShopeeOrder[] }>('/finance/held-orders/')
+export const fixHeldShopeeOrders = (payload: { sku: string; product: string }) =>
+  http.post<{ created: number; warnings?: string[] }>('/finance/held-orders/fix/', payload)
+export const getShopeeIncomeHolds = () => http.get<ShopeeIncomeHold[]>('/finance/uploads/shopee/penghasilan/holds/')
+export const resolveShopeeIncomeHold = (id: string, payload: { reason: string; category?: string }) =>
+  http.post<{ id: string; resolved: boolean }>(`/finance/uploads/shopee/penghasilan/holds/${id}/resolve/`, payload)
 
 export const getExpenses = (params?: Record<string, string | number>): Promise<PaginatedResponse<Expense>> =>
   http.get<PaginatedResponse<Expense>>('/expenses/', { params })
