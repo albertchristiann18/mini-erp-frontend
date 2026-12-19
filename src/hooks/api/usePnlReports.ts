@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
-import { getPnlIncomeStatement, getPnlSalesExpenses } from '../../api/finance'
+import { getCogsRegister, getPnlIncomeStatement, getPnlSalesExpenses } from '../../api/finance'
 import { getAllMarketplaceConnections } from '../../api/marketplace'
 import { useAuth } from '../../contexts/AuthContext'
 import type { ApiError } from '../../lib/errors'
-import { pnlChannelKeys, pnlReportKeys } from '../../lib/financeKeys'
+import { cogsRegisterKeys, pnlChannelKeys, pnlReportKeys } from '../../lib/financeKeys'
 import type { FinanceScope } from '../../types/finance'
 import type { MarketplaceConnection } from '../../types/marketplace'
 
@@ -21,4 +21,9 @@ export function usePnlChannels(enabled: boolean) {
   return useQuery<MarketplaceConnection[], ApiError>({
     queryKey: pnlChannelKeys.list({ company }), queryFn: getAllMarketplaceConnections, enabled: !!company && enabled,
   })
+}
+
+export function useCogsRegister(kind: 'sales' | 'endorse', params: Record<string, string>, enabled: boolean) {
+  const company = useAuth().user?.company_id
+  return useQuery<Awaited<ReturnType<typeof getCogsRegister>>, ApiError>({ queryKey: cogsRegisterKeys.list({ company, kind, ...params }), queryFn: () => getCogsRegister(kind, params), enabled: !!company && enabled, staleTime: 0 })
 }

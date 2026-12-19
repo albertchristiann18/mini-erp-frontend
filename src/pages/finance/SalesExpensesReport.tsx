@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { Empty, ErrorState, Loading } from '../../components/ui/queryPrimitives'
 import { usePnlChannels } from '../../hooks/api/usePnlReports'
-import { jakartaDay } from '../../hooks/finance/financePeriod'
+import { channelName, jakartaDay } from '../../hooks/finance/financePeriod'
 import { formatIDR } from '../../lib/utils'
 import type { FinanceScopeOptions, PnlSalesExpenses } from '../../types/finance'
 import { categoryOptions } from './recapOptions'
@@ -24,11 +24,10 @@ export function SalesExpensesReport({ data, params, scopes }: SalesExpensesRepor
       {data.channels.map(card => {
         const link = new URLSearchParams(params)
         link.set('channel', card.channel)
+        link.set('entity', card.entity)
         return <section key={`${card.entity}:${card.channel}`} className="rounded-lg border p-4 space-y-2">
           <h2 className="font-semibold">
-            {channels.data?.find(channel => channel.id === card.channel)?.display_name
-              ?? ({ SHOPEE: 'Shopee', TIKTOK: 'TikTok', MANUAL: 'Manual' } as Record<string, string>)[card.channel.toUpperCase()]
-              ?? card.channel}
+            {channelName(card.channel, channels.data)}
           </h2>
           <p>{scopes?.entities.find(entity => entity.id === card.entity)?.name ?? card.entity}</p>
           <p><Link className="text-primary underline" to={`/finance/cogs-sales?${link}`}>Gross Revenue</Link> {formatIDR(card.gross)}</p>

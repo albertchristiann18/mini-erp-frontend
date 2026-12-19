@@ -146,3 +146,22 @@ it('keeps sales cards usable when channel names cannot be loaded', async () => {
   expect(screen.getByText('Shopee')).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Gross Revenue' })).toBeInTheDocument()
 })
+
+it('carries each card owner with the same channel into its gross revenue link', async () => {
+  server.use(
+    http.get(`${apiBaseUrl}/finance/scopes/`, () => HttpResponse.json({ brands: [], entities: [] })),
+    http.get(`${apiBaseUrl}/marketplace-connections/`, () => HttpResponse.json({ next: null, results: [] })),
+    http.get(`${apiBaseUrl}/finance/reports/sales-expenses/`, () => HttpResponse.json({
+      scope: 'company', period: { start: '', end: '' }, statuses: [], expenses: [],
+      channels: ['entity-1', 'entity-2'].map(entity => ({ channel: 'SHOPEE', entity, gross: '1000', refunds: '0', seller_vouchers: '0', marketplace_fee: { total: '0', items: [] }, pph22: '0', return_cost: '0', net: '1000' })),
+    })),
+  )
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/?scope=company&period=2026-02&from=2025-03&to=2026-02']}><PnlReportsPage section="sales-expenses" /></MemoryRouter></QueryClientProvider>)
+  const links = await screen.findAllByRole('link', { name: 'Gross Revenue' })
+  for (const [index, link] of links.entries()) {
+    const target = new URL(link.getAttribute('href') ?? '', 'https://frontend.example.test')
+    expect(target.pathname).toBe('/finance/cogs-sales')
+    expect(Object.fromEntries(target.searchParams)).toMatchObject({ scope: 'company', period: '2026-02', from: '2025-03', to: '2026-02', channel: 'SHOPEE', entity: `entity-${index + 1}` })
+  }
+})
