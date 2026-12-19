@@ -1,6 +1,22 @@
-import type { FinanceCutoff } from '../../types/finance'
+import type { FinanceCutoff, FinanceScope } from '../../types/finance'
+import type { MarketplaceConnection } from '../../types/marketplace'
 
 const jakartaDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' })
+
+export function reportParams(search: URLSearchParams, scope: FinanceScope, period: string): URLSearchParams {
+  const params = new URLSearchParams()
+  for (const key of ['scope', 'period', 'from', 'to']) {
+    const value = key === 'scope' ? scope : key === 'period' ? period : search.get(key)
+    if (value) params.set(key, value)
+  }
+  return params
+}
+
+export function channelName(id: string, channels?: MarketplaceConnection[]): string {
+  return channels?.find(channel => channel.id === id)?.display_name
+    ?? ({ SHOPEE: 'Shopee', TIKTOK: 'TikTok', MANUAL: 'Manual' } as Record<string, string>)[id.toUpperCase()]
+    ?? id
+}
 
 export function jakartaDay(value: string): string {
   return jakartaDate.format(new Date(value))

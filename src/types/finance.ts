@@ -171,6 +171,26 @@ export interface PnlReportHeader {
   statuses: RecapPeriodStatus[]
 }
 
+export interface CogsSalesRow {
+  id: string; confirmed: string; order_id: string; order_number: string; channel: string; sku: string
+  quantity: number; cogs_per_unit: `${number}`; cogs: `${number}`; gross: `${number}`
+  fifo_layers: { id: string; quantity: number; cogs_per_unit: `${number}`; cogs: `${number}` }[]
+  fifo_layers_complete: boolean; entity: string; status: 'OPEN' | 'CLOSED'
+}
+
+export interface CogsEndorseRow {
+  id: string; date: string; sku: string; item: string; quantity: number; cogs: `${number}`
+  notes: string; entity: string; status: 'OPEN' | 'CLOSED'
+}
+
+export interface CogsListing extends PnlReportHeader {
+  count: number
+  next: string | null
+  previous: string | null
+  results: (CogsSalesRow | CogsEndorseRow)[]
+  summary?: { confirmed_gross: `${number}`; confirmed_cogs: `${number}`; cancellation_gross: `${number}`; cancellation_cogs: `${number}`; returned_cogs: `${number}`; pre_go_live_release_gross: `${number}`; pre_go_live_release_cogs: `${number}`; gross: `${number}`; cogs: `${number}`; refunds: `${number}` }
+}
+
 export interface PnlIncomeStatement extends PnlReportHeader {
   lines: { key: string; label: string; amount: `${number}`; entities: { entity: string; amount: `${number}` }[] }[]
 }

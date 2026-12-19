@@ -4,6 +4,7 @@ import { Empty, ErrorState, Loading, QueryState } from '../../components/ui/quer
 import { Table, TableBody, TableCell, TableRow } from '../../components/ui/table'
 import { usePnlReport } from '../../hooks/api/usePnlReports'
 import { useRecapFilters } from '../../hooks/finance/useRecapFilters'
+import { reportParams } from '../../hooks/finance/financePeriod'
 import { formatIDR } from '../../lib/utils'
 import { FinanceReportHeader } from './FinanceReportHeader'
 import { SalesExpensesReport } from './SalesExpensesReport'
@@ -17,11 +18,7 @@ export default function PnlReportsPage({ section }: PnlReportsPageProps) {
   const [search] = useSearchParams()
   const report = usePnlReport(section, filters.scope, filters.period, ready)
   const error = scopes.isError ? scopes : !filters.period && cutoff.isError ? cutoff : undefined
-  const params = new URLSearchParams()
-  for (const key of ['scope', 'period', 'from', 'to']) {
-    const value = key === 'scope' ? filters.scope : key === 'period' ? filters.period : search.get(key)
-    if (value) params.set(key, value)
-  }
+  const params = reportParams(search, filters.scope, filters.period)
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-semibold">{section === 'income-statement' ? 'Income Statement' : 'Sales & Expenses'}</h1>

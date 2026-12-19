@@ -21,6 +21,8 @@ const titleMap: Record<string, string> = {
   '/finance/reports': 'Financial Reports',
   '/finance/reports/income-statement': 'Income Statement',
   '/finance/reports/sales-expenses': 'Sales & Expenses',
+  '/finance/cogs-sales': 'COGS Sales',
+  '/finance/cogs-endorse': 'COGS Endorse',
   '/finance/recap': 'Recap Transactions',
   '/finance/shopee-uploads': 'Shopee Uploads',
   '/finance/shopee-uploads/fix': 'Fix Held Orders',
