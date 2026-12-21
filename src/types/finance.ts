@@ -171,6 +171,22 @@ export interface PnlReportHeader {
   statuses: RecapPeriodStatus[]
 }
 
+export interface FinancialPosition extends PnlReportHeader {
+  assets: FinancialPositionLine[]
+  liabilities_equity: FinancialPositionLine[]
+  re_statement: { opening: `${number}`; net_profit: `${number}`; adjustment_inventory: `${number}`; closing: `${number}` }
+  ledger_blocks: { block: string; in: FinancialPositionLedgerRow[]; out: FinancialPositionLedgerRow[] }[]
+}
+
+export interface FinancialPositionLine {
+  key: string; label: string; amount: `${number}` | null
+  rows?: { id?: string; label: string; amount: `${number}` | null }[]
+}
+
+export interface FinancialPositionLedgerRow {
+  timestamp: string | null; label: string; amount: `${number}`
+}
+
 export interface CogsSalesRow {
   id: string; confirmed: string; order_id: string; order_number: string; channel: string; sku: string
   quantity: number; cogs_per_unit: `${number}`; cogs: `${number}`; gross: `${number}`

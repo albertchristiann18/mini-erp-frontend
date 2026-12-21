@@ -1,5 +1,5 @@
 import { Fragment } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { Empty, ErrorState, Loading, QueryState } from '../../components/ui/queryPrimitives'
 import { Table, TableBody, TableCell, TableRow } from '../../components/ui/table'
 import { usePnlReport } from '../../hooks/api/usePnlReports'
@@ -8,6 +8,7 @@ import { reportParams } from '../../hooks/finance/financePeriod'
 import { formatIDR } from '../../lib/utils'
 import { FinanceReportHeader } from './FinanceReportHeader'
 import { SalesExpensesReport } from './SalesExpensesReport'
+import { PnlReportTabs } from './PnlReportTabs'
 
 interface PnlReportsPageProps {
   section: 'income-statement' | 'sales-expenses'
@@ -30,16 +31,7 @@ export default function PnlReportsPage({ section }: PnlReportsPageProps) {
         onScopeChange={value => updateFilter('scope', value)}
         onPeriodChange={value => updateFilter('period', value)}
       />
-      <nav aria-label="Reports" className="flex gap-4">
-        <Link className="border-b-2 border-transparent py-2 aria-[current=page]:border-primary aria-[current=page]:font-semibold hover:underline"
-          to={`/finance/reports/income-statement?${params}`} aria-current={section === 'income-statement' ? 'page' : undefined}>
-          Income Statement
-        </Link>
-        <Link className="border-b-2 border-transparent py-2 aria-[current=page]:border-primary aria-[current=page]:font-semibold hover:underline"
-          to={`/finance/reports/sales-expenses?${params}`} aria-current={section === 'sales-expenses' ? 'page' : undefined}>
-          Sales &amp; Expenses
-        </Link>
-      </nav>
+      <PnlReportTabs section={section} params={params} />
       {error ? <ErrorState error={error.error} onRetry={error.refetch} /> : !ready ? <Loading /> : (
         <QueryState query={report}>{data => 'lines' in data ? data.lines.length === 0 ? <Empty message="No income statement data." /> : (
           <Table><TableBody>{data.lines.map(line => (

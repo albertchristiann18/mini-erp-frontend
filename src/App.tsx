@@ -34,6 +34,7 @@ const AccountsPayablePage = lazy(() => import('./pages/finance/AccountsPayablePa
 const AccountsReceivablePage = lazy(() => import('./pages/finance/AccountsReceivablePage'))
 const ReportsPage = lazy(() => import('./pages/finance/ReportsPage'))
 const PnlReportsPage = lazy(() => import('./pages/finance/PnlReportsPage'))
+const FinancialPositionPage = lazy(() => import('./pages/finance/FinancialPositionPage'))
 const CogsRegistersPage = lazy(() => import('./pages/finance/CogsRegistersPage'))
 const RecapPage = lazy(() => import('./pages/finance/RecapPage'))
 const ShopeeUploadsPage = lazy(() => import('./pages/finance/ShopeeUploadsPage'))
@@ -116,6 +117,7 @@ export default function App() {
                     <Route path="receivable" element={<Suspense fallback={<Loading />}><AccountsReceivablePage /></Suspense>} />
                     <Route path="reports" element={<Suspense fallback={<Loading />}><ReportsPage /></Suspense>} />
                     <Route path="reports/income-statement" element={<Suspense fallback={<Loading />}><PnlReportsPage section="income-statement" /></Suspense>} />
+                    <Route path="reports/financial-position" element={<Suspense fallback={<Loading />}><FinancialPositionPage /></Suspense>} />
                     <Route path="reports/sales-expenses" element={<Suspense fallback={<Loading />}><PnlReportsPage section="sales-expenses" /></Suspense>} />
                     <Route path="cogs-sales" element={<Suspense fallback={<Loading />}><CogsRegistersPage kind="sales" /></Suspense>} />
                     <Route path="cogs-endorse" element={<Suspense fallback={<Loading />}><CogsRegistersPage kind="endorse" /></Suspense>} />
