@@ -20,6 +20,7 @@ const titleMap: Record<string, string> = {
   '/finance/receivable': 'Accounts Receivable',
   '/finance/reports': 'Financial Reports',
   '/finance/reports/income-statement': 'Income Statement',
+  '/finance/reports/financial-position': 'Financial Position',
   '/finance/reports/sales-expenses': 'Sales & Expenses',
   '/finance/cogs-sales': 'COGS Sales',
   '/finance/cogs-endorse': 'COGS Endorse',
