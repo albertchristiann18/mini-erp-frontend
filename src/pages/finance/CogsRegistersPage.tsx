@@ -35,7 +35,7 @@ export default function CogsRegistersPage({ kind }: CogsRegistersPageProps) {
   return <div className="space-y-4">
     <h1 className="text-2xl font-semibold">COGS {kind === 'sales' ? 'Sales' : 'Endorse'}</h1>
     {kind === 'sales' && <Link className="text-primary underline" to={`/finance/reports/sales-expenses?${back}`}>Back to Sales &amp; Expenses</Link>}
-    <FinanceReportHeader scope={filters.scope} scopes={scopes.data} period={filters.period} statuses={report.data?.statuses ?? []} onScopeChange={value => update('scope', value)} onPeriodChange={value => update('period', value)} />
+    <FinanceReportHeader scope={filters.scope} scopes={scopes.data} period={filters.period} cutoff={report.data?.period.end} statuses={report.data?.statuses ?? []} onScopeChange={value => update('scope', value)} onPeriodChange={value => update('period', value)} />
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Register filters">
       <label className="grid gap-1 text-sm">From date<Input type="date" value={params.date_from ?? ''} max={params.date_to} onChange={event => update('date_from', event.target.value)} /></label>
       <label className="grid gap-1 text-sm">To date<Input type="date" value={params.date_to ?? ''} min={params.date_from} onChange={event => update('date_to', event.target.value)} /></label>

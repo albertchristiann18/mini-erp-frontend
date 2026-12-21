@@ -3,13 +3,13 @@ import type {
   AccountsPayable, AccountsReceivable, Expense, ExpenseCategory,
   DashboardKPIs, IncomeStatement, BalanceSheet, CashFlow, ExpenseSummary,
   FinanceCutoff, FinanceScopeOptions, RecapFilters, RecapListing,
-  FinanceCashAccount, FinanceOpenings, FinanceOpeningsWrite, FinanceSubcategory, RecapRow, RecapWrite,
-  PnlIncomeStatement, PnlSalesExpenses, FinanceScope, CogsListing, FinancialPosition,
+  FinanceCashAccount, FinanceOpenings, FinanceOpeningsWrite, FinanceSubcategory, RecapRow, RecapWrite, PnlReportHeader,
+  PnlIncomeStatement, PnlSalesExpenses, FinanceScope, CogsListing, FinancialPosition, FinancePeriodCloseCheck, FinancePeriodCloseWrite,
 } from '../types/finance'
 import type { PaginatedResponse } from '../types/inventory'
 import type { HeldShopeeOrder, ShopeeIncomeHold, ShopeeUploadResult } from '../types/finance'
 
-export const uploadShopeeFile = (kind: 'pesanan' | 'penghasilan', channel: string, file: File) => {
+export const uploadShopeeFile = (kind: 'pesanan' | 'penghasilan' | 'saldo', channel: string, file: File) => {
   const form = new FormData()
   form.append('channel', channel)
   form.append('file', file)
@@ -70,6 +70,15 @@ export const getCashFlow = (params: { company_id: string; start_date: string; en
 export const getFinanceScopeOptions = () => http.get<FinanceScopeOptions>('/finance/scopes/')
 
 export const getFinanceCutoff = () => http.get<FinanceCutoff>('/finance/cutoff/')
+
+export const getFinancePeriodCloseCheck = (scope: FinanceScope, period: string) =>
+  http.get<FinancePeriodCloseCheck>('/finance/periods/close-check/', { params: { scope, period } })
+
+export const closeFinancePeriod = (payload: FinancePeriodCloseWrite) =>
+  http.post<PnlReportHeader & { warnings: FinancePeriodCloseCheck['warnings'] }>('/finance/periods/close/', payload)
+
+export const reopenFinancePeriod = (payload: { entity: string; period: string }) =>
+  http.post<void>('/finance/periods/reopen/', payload)
 
 export const getPnlIncomeStatement = (scope: FinanceScope, period: string) =>
   http.get<PnlIncomeStatement>('/finance/reports/income-statement/', { params: { scope, period } })

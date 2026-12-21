@@ -161,8 +161,22 @@ export interface RecapFilters {
 
 export interface RecapPeriodStatus {
   entity: string
-  status: 'OPEN' | 'CLOSED'
+  status: 'OPEN' | 'CLOSED' | 'STALE'
   closed_at: string | null
+}
+
+export interface FinancePeriodCloseCheck {
+  blockers: { code: string; id: string }[]
+  warnings: { code: string; [key: string]: unknown }[]
+  accounts: { id: string; closing: string; prefill: string | null; prefill_source: string | null }[]
+  empty: boolean
+}
+
+export interface FinancePeriodCloseWrite {
+  entity: string
+  period: string
+  statement_balances: { account: string; amount: string }[]
+  confirm_empty: boolean
 }
 
 export interface PnlReportHeader {
@@ -252,6 +266,8 @@ export interface RecapListing {
   totals: { in: `${number}`; out: `${number}` }
   opening: `${number}` | null
   closing: `${number}` | null
+  statement_balance?: `${number}` | null
+  difference?: `${number}` | null
 }
 
 export interface FinanceCashAccount {

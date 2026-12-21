@@ -26,12 +26,14 @@ export function RecapTable({ listing, filters, accounts, scopes, onEdit }: Recap
     { label: 'Total in', amount: listing.totals.in },
     { label: 'Total out', amount: listing.totals.out },
     { label: filters.date_to ? `Balance at ${filters.date_to}` : 'Closing', amount: listing.closing },
+    { label: 'Statement balance', amount: listing.statement_balance },
+    { label: 'Difference', amount: listing.difference },
   ]
 
   return (
     <>
       <dl className="flex flex-wrap gap-4 rounded-md border bg-muted/30 p-4 text-sm">
-        {summary.map(({ label, amount }) => amount !== null && (
+        {summary.map(({ label, amount }) => amount != null && (
           <div key={label}>
             <dt className="text-muted-foreground">{label}</dt>
             <dd className="font-medium tabular-nums">{formatIDR(amount)}</dd>
