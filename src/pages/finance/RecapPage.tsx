@@ -57,6 +57,7 @@ export default function RecapPage() {
         scope={filters.scope}
         scopes={scopes.data}
         period={filters.period}
+        cutoff={recap.data?.period.end}
         statuses={recap.data?.statuses ?? []}
         onScopeChange={value => { setEditor(undefined); updateFilter('scope', value) }}
         onPeriodChange={value => { setEditor(undefined); updateFilter('period', value) }}

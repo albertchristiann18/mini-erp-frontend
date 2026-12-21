@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, useLocation } from 'react-router-dom'
@@ -7,6 +7,7 @@ import { afterEach, it, expect, vi } from 'vitest'
 import { apiBaseUrl, registerApiServer } from '../../../test/apiHookTestUtils'
 import { server } from '../../../test/mswServer'
 import { authSession } from '../../../test/queryHookFixtures'
+import { financePeriodCloseKeys } from '../../../lib/financeKeys'
 import RecapPage from '../RecapPage'
 import type { RecapListing } from '../../../types/finance'
 
@@ -41,8 +42,7 @@ const row = {
   is_system: false, transfer_pair: null,
 } as const
 
-function renderPage(search: string) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+function renderPage(search: string, queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[`/finance/recap${search}`]}>
@@ -73,6 +73,7 @@ it('shows a Fix link while held orders remain and removes it when they are clear
 function registerReferences(hasOpenings = true) {
   server.use(
     http.get(`${apiBaseUrl}/finance/held-orders/`, () => HttpResponse.json({ count: 0, results: [] })),
+    http.get(`${apiBaseUrl}/marketplace-connections/`, () => HttpResponse.json({ next: null, results: [] })),
     http.get(`${apiBaseUrl}/finance/scopes/`, () => HttpResponse.json({
       brands: [{ id: 'b1', name: 'Example Brand' }],
       entities: [{ id: 'e1', name: 'Example Entity', brand_id: 'b1' }],
@@ -91,6 +92,228 @@ function registerReferences(hasOpenings = true) {
     http.get(`${apiBaseUrl}/finance/openings/`, () => HttpResponse.json({ has_openings: hasOpenings })),
   )
 }
+
+it('opens the close dialog for an entity and shows its statement balance prefill', async () => {
+  auth.role = 'finance'
+  registerReferences()
+  let checkParams = new URLSearchParams()
+  server.use(
+    http.get(`${apiBaseUrl}/finance/recap/`, () => HttpResponse.json({
+      ...emptyListing, scope: 'entity:e1', statuses: [{ entity: 'e1', status: 'OPEN', closed_at: null }],
+    })),
+    http.get(`${apiBaseUrl}/finance/periods/close-check/`, ({ request }) => {
+      checkParams = new URL(request.url).searchParams
+      return HttpResponse.json({
+        blockers: [], warnings: [], empty: false,
+        accounts: [{ id: 'bank-1', closing: '100.00', prefill: '99.00', prefill_source: 'saldo_saya' }],
+      })
+    }),
+  )
+  renderPage('?scope=entity:e1&period=2026-02')
+  await userEvent.click(await screen.findByRole('button', { name: 'Close' }))
+  const dialog = await screen.findByRole('dialog', { name: /close/i })
+  expect(await within(dialog).findByDisplayValue('99.00')).toBeInTheDocument()
+  expect(within(dialog).getByText(/check against app/i)).toBeInTheDocument()
+  expect(checkParams.get('scope')).toBe('entity:e1')
+  expect(checkParams.get('period')).toBe('2026-02')
+})
+
+it('prevents closing when a checked account is missing from account details', async () => {
+  auth.role = 'finance'
+  registerReferences()
+  server.use(
+    http.get(`${apiBaseUrl}/finance/recap/`, () => HttpResponse.json({
+      ...emptyListing, scope: 'entity:e1', statuses: [{ entity: 'e1', status: 'OPEN', closed_at: null }],
+    })),
+    http.get(`${apiBaseUrl}/finance/periods/close-check/`, () => HttpResponse.json({
+      blockers: [], warnings: [], empty: false,
+      accounts: [{ id: 'missing', closing: '0.00', prefill: '0.00', prefill_source: 'previous_close' }],
+    })),
+  )
+  renderPage('?scope=entity:e1&period=2026-02')
+  await userEvent.click(await screen.findByRole('button', { name: 'Close' }))
+  const dialog = within(await screen.findByRole('dialog', { name: /close/i }))
+  const accountError = await dialog.findByText(/cash account details are incomplete/i)
+  expect(accountError).toBeInTheDocument()
+  expect(within(accountError.parentElement as HTMLElement).getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+  expect(dialog.getByRole('button', { name: 'Close period' })).toBeDisabled()
+})
+
+it('requires balances and a second confirmation before closing an empty period with a warning', async () => {
+  auth.role = 'finance'
+  registerReferences()
+  let payload: unknown
+  server.use(
+    http.get(`${apiBaseUrl}/finance/recap/`, () => HttpResponse.json({
+      ...emptyListing, scope: 'entity:e1', statuses: [{ entity: 'e1', status: 'OPEN', closed_at: null }],
+    })),
+    http.get(`${apiBaseUrl}/finance/periods/close-check/`, () => HttpResponse.json({
+      blockers: [], warnings: [{ code: 'data_through', channel: 'shop-1', latest: null }], empty: true,
+      accounts: [
+        { id: 'bank-1', closing: '0.00', prefill: null, prefill_source: null },
+        { id: 'bank-2', closing: '10.00', prefill: null, prefill_source: null },
+      ],
+    })),
+    http.post(`${apiBaseUrl}/finance/periods/close/`, async ({ request }) => {
+      payload = await request.json()
+      return HttpResponse.json({ scope: 'entity:e1', period: emptyListing.period, statuses: [{ entity: 'e1', status: 'CLOSED', closed_at: null }], warnings: [] })
+    }),
+  )
+  renderPage('?scope=entity:e1&period=2026-02')
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Close' }))
+  const dialog = within(await screen.findByRole('dialog', { name: /close/i }))
+  expect(await dialog.findByText(/data through/i)).toBeInTheDocument()
+  await user.type(dialog.getByLabelText(/statement balance.*bank/i), '0')
+  expect(dialog.getByRole('button', { name: 'Close period' })).toBeDisabled()
+  expect(payload).toBeUndefined()
+  expect(dialog.getByLabelText(/statement balance.*wallet/i)).toHaveAttribute('aria-required', 'true')
+  await user.type(dialog.getByLabelText(/statement balance.*wallet/i), '10.00')
+  expect(dialog.getByRole('button', { name: 'Close period' })).toBeEnabled()
+  await user.click(dialog.getByRole('button', { name: 'Close period' }))
+  expect(payload).toBeUndefined()
+  expect(await dialog.findByText(/empty period/i)).toBeInTheDocument()
+  await user.click(dialog.getByRole('button', { name: 'Confirm close' }))
+  await waitFor(() => expect(payload).toEqual({
+    entity: 'e1', period: '2026-02',
+    statement_balances: [{ account: 'bank-1', amount: '0' }, { account: 'bank-2', amount: '10.00' }],
+    confirm_empty: true,
+  }))
+})
+
+it('uploads Saldo Saya for an eligible shop and refreshes its prefill without losing another balance', async () => {
+  auth.role = 'finance'
+  registerReferences()
+  let uploaded: { channel: string | undefined; file: string | undefined } | undefined
+  let uploadCount = 0
+  let refreshFailed = false
+  let failDuringUpload = false
+  let releaseUpload: () => void = () => {}
+  const uploadGate = new Promise<void>(resolve => { releaseUpload = resolve })
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  server.use(
+    http.get(`${apiBaseUrl}/finance/recap/`, () => HttpResponse.json({
+      ...emptyListing, scope: 'entity:e1', statuses: [{ entity: 'e1', status: 'OPEN', closed_at: null }],
+    })),
+    http.get(`${apiBaseUrl}/marketplace-connections/`, () => HttpResponse.json({ next: null, results: [
+      { id: 'shop-1', display_name: 'Eligible shop', platform: 'SHOPEE', is_active: true, business_entity_id: 'e1', cash_account_id: 'bank-2' },
+      { id: 'shop-2', display_name: 'Other entity shop', platform: 'SHOPEE', is_active: true, business_entity_id: 'e2', cash_account_id: 'bank-2' },
+      { id: 'shop-3', display_name: 'Inactive shop', platform: 'SHOPEE', is_active: false, business_entity_id: 'e1', cash_account_id: 'bank-2' },
+    ] })),
+    http.get(`${apiBaseUrl}/finance/periods/close-check/`, () => {
+      if (failDuringUpload) return HttpResponse.json({ detail: 'Refresh failed during upload' }, { status: 500 })
+      if (uploaded && !refreshFailed) {
+        refreshFailed = true
+        return HttpResponse.json({ detail: 'Refresh failed' }, { status: 500 })
+      }
+      return HttpResponse.json({
+        blockers: [], warnings: [], empty: false,
+        accounts: [
+          { id: 'bank-1', closing: '0.00', prefill: null, prefill_source: null },
+          { id: 'bank-2', closing: '0.00', prefill: uploaded ? '45.00' : null, prefill_source: uploaded ? 'saldo_saya' : null },
+        ],
+      })
+    }),
+    http.post(`${apiBaseUrl}/finance/uploads/shopee/saldo/`, async ({ request }) => {
+      uploadCount += 1
+      expect(request.headers.get('content-type')).toMatch(/^multipart\/form-data; boundary=/)
+      // Undici's multipart parser cannot return file parts under jsdom's File constructor.
+      const body = await request.text()
+      uploaded = {
+        channel: body.match(/name="channel"\r\n\r\n([^\r\n]*)/)?.[1],
+        file: body.match(/name="file"; filename="([^"]+)"/)?.[1],
+      }
+      expect(body).toContain('\r\n\r\nsaldo\r\n')
+      await uploadGate
+      return HttpResponse.json({})
+    }),
+  )
+  renderPage('?scope=entity:e1&period=2026-02', queryClient)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Close' }))
+  const dialog = within(await screen.findByRole('dialog', { name: /close/i }))
+  await user.type(await dialog.findByLabelText(/statement balance.*bank/i), '12.34')
+  expect(await dialog.findByRole('option', { name: 'Eligible shop' })).toBeInTheDocument()
+  expect(dialog.queryByRole('option', { name: 'Other entity shop' })).toBeNull()
+  expect(dialog.queryByRole('option', { name: 'Inactive shop' })).toBeNull()
+  await user.selectOptions(dialog.getByLabelText('Channel'), 'shop-1')
+  const file = new File(['saldo'], 'saldo.xlsx')
+  // The Node HTTP adapter needs a stream, which jsdom's File omits.
+  Object.defineProperty(file, 'stream', {
+    value: async function* () { yield new TextEncoder().encode('saldo') },
+  })
+  await user.upload(dialog.getByLabelText('Saldo Saya file'), file)
+  await user.click(dialog.getByRole('button', { name: 'Upload Saldo Saya' }))
+  await waitFor(() => expect(uploaded?.channel).toBe('shop-1'))
+  expect(uploaded?.file).toBe('saldo.xlsx')
+  failDuringUpload = true
+  await act(async () => { await queryClient.invalidateQueries({ queryKey: financePeriodCloseKeys.all() }) })
+  const activeError = await dialog.findByText('Refresh failed during upload')
+  expect(within(activeError.parentElement as HTMLElement).getByRole('button', { name: 'Retry' })).toBeDisabled()
+  expect(dialog.getByLabelText(/statement balance.*wallet/i)).toHaveAttribute('readonly')
+  failDuringUpload = false
+  releaseUpload()
+  const refreshError = await dialog.findByText('Refresh failed')
+  await waitFor(() => expect(within(refreshError.parentElement as HTMLElement).getByRole('button', { name: 'Retry' })).toBeEnabled())
+  expect(dialog.getByRole('button', { name: 'Close period' })).toBeDisabled()
+  expect(dialog.getByLabelText(/statement balance.*wallet/i)).toHaveAttribute('readonly')
+  await act(async () => { await queryClient.invalidateQueries({ queryKey: financePeriodCloseKeys.all() }) })
+  const pending = await dialog.findByText('Refresh the uploaded balance to continue.')
+  expect(dialog.getByRole('button', { name: 'Close period' })).toBeDisabled()
+  expect(dialog.getByLabelText(/statement balance.*wallet/i)).toHaveAttribute('readonly')
+  await user.click(within(pending.parentElement as HTMLElement).getByRole('button', { name: 'Retry' }))
+  await waitFor(() => expect(dialog.getByLabelText(/statement balance.*wallet/i)).toHaveValue('45.00'))
+  expect(dialog.getByLabelText(/statement balance.*bank/i)).toHaveValue('12.34')
+  expect(dialog.getByRole('button', { name: 'Close period' })).toBeEnabled()
+  expect(uploadCount).toBe(1)
+})
+
+it('lets only an admin confirm reopening a closed entity period and refreshes its status', async () => {
+  registerReferences()
+  let payload: unknown
+  let status = 'CLOSED'
+  server.use(
+    http.get(`${apiBaseUrl}/finance/recap/`, () => HttpResponse.json({
+      ...emptyListing, scope: 'entity:e1', statuses: [{ entity: 'e1', status, closed_at: null }],
+    })),
+    http.post(`${apiBaseUrl}/finance/periods/reopen/`, async ({ request }) => {
+      payload = await request.json()
+      status = 'OPEN'
+      return new HttpResponse(null, { status: 200 })
+    }),
+  )
+  auth.role = 'finance'
+  const finance = renderPage('?scope=entity:e1&period=2026-02')
+  expect(await screen.findByText('Example Entity · Closed')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Reopen' })).toBeNull()
+  finance.unmount()
+
+  auth.role = 'admin'
+  renderPage('?scope=entity:e1&period=2026-02')
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Reopen' }))
+  const dialog = within(await screen.findByRole('dialog', { name: /reopen/i }))
+  expect(payload).toBeUndefined()
+  await user.click(dialog.getByRole('button', { name: 'Confirm reopen' }))
+  await waitFor(() => expect(payload).toEqual({ entity: 'e1', period: '2026-02' }))
+  expect(await screen.findByText('Example Entity · Open')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Reopen' })).toBeNull()
+})
+
+it('shows statement balance and zero difference beside the closed full-period account closing', async () => {
+  registerReferences()
+  server.use(http.get(`${apiBaseUrl}/finance/recap/`, () => HttpResponse.json({
+    ...emptyListing, scope: 'entity:e1', statuses: [{ entity: 'e1', status: 'CLOSED', closed_at: null }],
+    opening: '0.00', closing: '0.00', statement_balance: '0.00', difference: '0.00',
+  })))
+  renderPage('?scope=entity:e1&period=2026-02&account=bank-1')
+  const closing = await screen.findByText('Closing')
+  const statement = screen.getByText('Statement balance')
+  const difference = screen.getByText('Difference')
+  expect(closing.nextElementSibling).toHaveTextContent(/0/)
+  expect(statement.nextElementSibling).toHaveTextContent(/0/)
+  expect(difference.nextElementSibling).toHaveTextContent(/0/)
+})
 
 it('changes the period in the URL while preserving the scope and performance month range', async () => {
   registerReferences()

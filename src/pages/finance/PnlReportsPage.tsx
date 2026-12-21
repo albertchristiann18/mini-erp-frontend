@@ -27,6 +27,7 @@ export default function PnlReportsPage({ section }: PnlReportsPageProps) {
         scope={filters.scope}
         scopes={scopes.data}
         period={filters.period}
+        cutoff={report.data?.period.end}
         statuses={report.data?.statuses ?? []}
         onScopeChange={value => updateFilter('scope', value)}
         onPeriodChange={value => updateFilter('period', value)}

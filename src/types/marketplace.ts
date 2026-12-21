@@ -6,6 +6,8 @@ export interface MarketplaceConnection {
   platform: MarketplacePlatform
   display_name: string
   is_active: boolean
+  business_entity_id?: string | null
+  cash_account_id?: string | null
   shopee_shop: string | null
   tiktok_shop: string | null
   cdate: string
