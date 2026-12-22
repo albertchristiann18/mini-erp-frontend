@@ -14,7 +14,7 @@ import { RecapForm } from './RecapForm'
 import { RecapTable } from './RecapTable'
 
 export default function RecapPage() {
-  const { filters, updateFilter, scopes, cutoff, ready } = useRecapFilters()
+  const { filters, updateFilter, scopes, cutoff, registerReady: ready } = useRecapFilters()
   const [search] = useSearchParams()
   const { user } = useAuth()
   const canUpload = user?.role === 'admin' || user?.role === 'finance'
@@ -22,18 +22,23 @@ export default function RecapPage() {
   const [editor, setEditor] = useState<{ context: string; row?: RecapRow }>()
   const entity = filters.scope.startsWith('entity:') ? filters.scope.slice(7) : ''
   const brand = filters.scope.startsWith('brand:') ? filters.scope.slice(6) : ''
-  const recap = useRecap({ ...filters, period: ready ? filters.period : '' })
   const cashAccounts = useFinanceCashAccounts(entity || undefined, ready)
   const subcategories = useFinanceSubcategories()
   const openings = useFinanceOpenings(entity)
   const accounts = (cashAccounts.data ?? []).filter(account => !brand || scopes.data?.entities.some(
     option => option.id === account.business_entity_id && option.brand_id === brand,
   ))
+  const filteredAccounts = accounts.filter(account => !filters.entity || account.business_entity_id === filters.entity)
+  const accountReady = !filters.entity || !filters.account || !!cashAccounts.data
+  const account = filters.entity && filters.account && cashAccounts.data && !filteredAccounts.some(option => option.id === filters.account)
+    ? undefined : filters.account
+  const effectiveFilters = { ...filters, account }
+  const recap = useRecap({ ...effectiveFilters, period: ready && accountReady ? filters.period : '' })
   const referenceQueries = [scopes, cashAccounts, subcategories, openings, ...(!filters.period ? [cutoff] : [])]
   const referenceError = referenceQueries.find(query => query.isError)
   const isLoading = referenceQueries.some(query => query.isLoading)
   const needsOpenings = openings.data?.has_openings === false || recap.error?.status === 409
-  const setupEntity = entity || accounts.find(account => account.id === filters.account)?.business_entity_id
+  const setupEntity = entity || filters.entity || accounts.find(option => option.id === account)?.business_entity_id
   const setupSearch = new URLSearchParams(search)
   if (setupEntity) setupSearch.set('entity', setupEntity)
   const scopeOptions = scopes.data
@@ -67,10 +72,11 @@ export default function RecapPage() {
       {!isLoading && !referenceError && ready && scopeOptions && (
         <>
           <RecapFilterBar
-            filters={filters}
-            accounts={accounts}
+            filters={effectiveFilters}
+            accounts={filteredAccounts}
+            scopes={scopeOptions}
             subcategories={subcategories.data ?? []}
-            onChange={updateFilter}
+            onChange={(key, value) => updateFilter(key, value, key === 'entity' && !!filters.account && (!account || (!!value && accounts.find(option => option.id === account)?.business_entity_id !== value)))}
           />
           {needsOpenings ? (
             <div className="grid justify-items-center gap-2 py-12">
@@ -88,7 +94,7 @@ export default function RecapPage() {
                 <>
                   <RecapTable
                     listing={listing}
-                    filters={filters}
+                    filters={effectiveFilters}
                     accounts={accounts}
                     scopes={scopeOptions}
                     onEdit={canWrite ? row => setEditor({ context, row }) : undefined}

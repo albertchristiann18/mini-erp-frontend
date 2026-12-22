@@ -1,5 +1,5 @@
 import { useSearchParams } from 'react-router-dom'
-import { Empty, ErrorState, Loading, QueryState } from '../../components/ui/queryPrimitives'
+import { ErrorState, Loading, QueryState } from '../../components/ui/queryPrimitives'
 import { useFinancialPosition } from '../../hooks/api/usePnlReports'
 import { reportParams } from '../../hooks/finance/financePeriod'
 import { useRecapFilters } from '../../hooks/finance/useRecapFilters'
@@ -26,8 +26,7 @@ export default function FinancialPositionPage() {
       />
       <PnlReportTabs section="financial-position" params={reportParams(search, filters.scope, filters.period)} />
       {error ? <ErrorState error={error.error} onRetry={error.refetch} /> : !ready ? <Loading /> :
-        !filters.scope.startsWith('entity:') ? <Empty message="Choose an entity to view financial position." /> :
-          <QueryState query={report}>{data => <FinancialPositionReport data={data} />}</QueryState>}
+        <QueryState query={report}>{data => <FinancialPositionReport key={`${filters.scope}:${filters.period}`} data={data} scopes={scopes.data} />}</QueryState>}
     </div>
   )
 }

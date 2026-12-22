@@ -7,14 +7,16 @@ import { useRecapFilters } from '../../hooks/finance/useRecapFilters'
 import { channelName, reportParams } from '../../hooks/finance/financePeriod'
 import { FinanceReportHeader } from './FinanceReportHeader'
 import { CogsRegisterTable } from './CogsRegisterTable'
+import { EntityFilter } from './EntityFilter'
 
 interface CogsRegistersPageProps { kind: 'sales' | 'endorse' }
 
 export default function CogsRegistersPage({ kind }: CogsRegistersPageProps) {
   const [search, setSearch] = useSearchParams()
-  const { filters, scopes, cutoff, ready } = useRecapFilters()
+  const { filters, scopes, cutoff, registerReady: ready } = useRecapFilters()
   const params: Record<string, string> = { scope: filters.scope, period: filters.period }
-  for (const key of ['date_from', 'date_to', 'sku', 'page', ...(kind === 'sales' ? ['channel', 'entity'] : [])]) {
+  if (filters.entity) params.entity = filters.entity
+  for (const key of ['date_from', 'date_to', 'sku', 'page', ...(kind === 'sales' ? ['channel'] : [])]) {
     const value = search.get(key)
     if (value) params[key] = value
   }
@@ -37,6 +39,7 @@ export default function CogsRegistersPage({ kind }: CogsRegistersPageProps) {
     {kind === 'sales' && <Link className="text-primary underline" to={`/finance/reports/sales-expenses?${back}`}>Back to Sales &amp; Expenses</Link>}
     <FinanceReportHeader scope={filters.scope} scopes={scopes.data} period={filters.period} cutoff={report.data?.period.end} statuses={report.data?.statuses ?? []} onScopeChange={value => update('scope', value)} onPeriodChange={value => update('period', value)} />
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Register filters">
+      <EntityFilter scope={filters.scope} scopes={scopes.data} value={params.entity ?? ''} onChange={value => update('entity', value)} />
       <label className="grid gap-1 text-sm">From date<Input type="date" value={params.date_from ?? ''} max={params.date_to} onChange={event => update('date_from', event.target.value)} /></label>
       <label className="grid gap-1 text-sm">To date<Input type="date" value={params.date_to ?? ''} min={params.date_from} onChange={event => update('date_to', event.target.value)} /></label>
       <label className="grid gap-1 text-sm">SKU<Input value={params.sku ?? ''} onChange={event => update('sku', event.target.value)} /></label>
@@ -50,7 +53,7 @@ export default function CogsRegistersPage({ kind }: CogsRegistersPageProps) {
     </div>
     {kind === 'sales' && channels.isError && <ErrorState error={channels.error} onRetry={channels.refetch} />}
     {referenceError ? <ErrorState error={referenceError.error} onRetry={referenceError.refetch} /> : !ready ? <Loading /> : <QueryState query={report}>{listing => <>
-      <CogsRegisterTable listing={listing} kind={kind} channels={channels.data} />
+      <CogsRegisterTable listing={listing} kind={kind} channels={channels.data} scopes={scopes.data} scope={filters.scope} />
       <Pagination page={filters.page ?? 1} totalPages={listing.next ? Math.ceil(listing.count / listing.results.length) : (filters.page ?? 1)} onPageChange={page => update('page', String(page))} isLoading={report.isFetching} />
     </>}</QueryState>}
   </div>

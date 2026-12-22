@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
@@ -18,7 +18,7 @@ registerApiServer()
 it('loads sales for the selected report scope, period, channel and owner', async () => {
   let requestUrl = ''
   server.use(
-    http.get(`${apiBaseUrl}/finance/scopes/`, () => HttpResponse.json({ brands: [], entities: [] })),
+    http.get(`${apiBaseUrl}/finance/scopes/`, () => HttpResponse.json({ brands: [], entities: [{ id: 'entity-1', name: 'Entity One', brand_id: 'brand-1' }] })),
     http.get(`${apiBaseUrl}/finance/cogs-sales/`, ({ request }) => {
       requestUrl = request.url
       return HttpResponse.json({
@@ -38,10 +38,35 @@ it('loads sales for the selected report scope, period, channel and owner', async
   expect(Object.fromEntries(params)).toMatchObject({ scope: 'company', period: '2026-02', channel: 'shop-1', entity: 'entity-1' })
 })
 
+it('shows and filters sales by entity in company scope', async () => {
+  const requests: URL[] = []
+  server.use(
+    http.get(`${apiBaseUrl}/finance/cutoff/`, () => HttpResponse.json({ cutoff_day: 25, cutoff_time: '22:00:00' })),
+    http.get(`${apiBaseUrl}/marketplace-connections/`, () => HttpResponse.json({ next: null, results: [] })),
+    http.get(`${apiBaseUrl}/finance/scopes/`, () => HttpResponse.json({ brands: [], entities: [{ id: 'entity-1', name: 'Example Entity', brand_id: 'brand-1' }] })),
+    http.get(`${apiBaseUrl}/finance/cogs-sales/`, ({ request }) => {
+      requests.push(new URL(request.url))
+      return HttpResponse.json({
+        count: 1, next: null, previous: null, scope: 'company', period: { start: '', end: '' }, statuses: [],
+        summary: { confirmed_gross: '1000', confirmed_cogs: '400', cancellation_gross: '0', cancellation_cogs: '0', returned_cogs: '0', pre_go_live_release_gross: '0', pre_go_live_release_cogs: '0', gross: '1000', cogs: '400', refunds: '0' },
+        results: [{ id: 'item-1', confirmed: '2026-02-01T12:00:00Z', order_id: 'order-1', order_number: 'ORD-123', channel: 'shop-1', sku: 'SKU-123', quantity: 2, cogs_per_unit: '200', cogs: '400', gross: '1000', fifo_layers: [], fifo_layers_complete: false, entity: 'entity-1', status: 'OPEN' }],
+      })
+    }),
+  )
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/finance/cogs-sales?scope=company&period=2026-02']}><CogsRegistersPage kind="sales" /></MemoryRouter></QueryClientProvider>)
+
+  expect(await screen.findByText('ORD-123')).toBeInTheDocument()
+  expect(screen.getByRole('columnheader', { name: 'Entity' })).toBeInTheDocument()
+  expect(screen.getByText('Example Entity', { selector: 'td' })).toBeInTheDocument()
+  await userEvent.selectOptions(screen.getByLabelText('Entity'), 'entity-1')
+  await waitFor(() => expect(Object.fromEntries(requests.at(-1)!.searchParams)).toMatchObject({ scope: 'company', entity: 'entity-1' }))
+})
+
 it('shows sales totals and available FIFO layers, and preserves owner when filtering and paging', async () => {
   const requests: URL[] = []
   server.use(
-    http.get(`${apiBaseUrl}/finance/scopes/`, () => HttpResponse.json({ brands: [], entities: [] })),
+    http.get(`${apiBaseUrl}/finance/scopes/`, () => HttpResponse.json({ brands: [], entities: [{ id: 'entity-1', name: 'Entity One', brand_id: 'brand-1' }] })),
     http.get(`${apiBaseUrl}/marketplace-connections/`, () => HttpResponse.json({ next: null, results: [{ id: 'shop-1', display_name: 'Shop One' }] })),
     http.get(`${apiBaseUrl}/finance/cogs-sales/`, ({ request }) => {
       requests.push(new URL(request.url))
@@ -87,4 +112,29 @@ it('shows endorsement details and sends the date and SKU filters', async () => {
   expect(screen.getByText('Gift')).toBeInTheDocument()
   expect(screen.getByText('SKU-END')).toBeInTheDocument()
   expect(Object.fromEntries(new URL(requestUrl).searchParams)).toMatchObject({ scope: 'company', period: '2026-02', date_from: '2026-02-01', sku: 'SKU-END' })
+})
+
+it('filters endorsements by entity and clears the filter and page on scope change', async () => {
+  const requests: URL[] = []
+  server.use(
+    http.get(`${apiBaseUrl}/finance/cutoff/`, () => HttpResponse.json({ cutoff_day: 25, cutoff_time: '22:00:00' })),
+    http.get(`${apiBaseUrl}/finance/scopes/`, () => HttpResponse.json({ brands: [{ id: 'b1', name: 'Brand One' }, { id: 'b2', name: 'Brand Two' }], entities: [{ id: 'e1', name: 'Entity One', brand_id: 'b1' }, { id: 'e2', name: 'Entity Two', brand_id: 'b2' }] })),
+    http.get(`${apiBaseUrl}/finance/cogs-endorse/`, ({ request }) => {
+      requests.push(new URL(request.url))
+      return HttpResponse.json({ count: 1, next: null, previous: null, scope: 'company', period: { start: '', end: '' }, statuses: [], results: [{ id: 'movement-1', date: '2026-02-01T12:00:00Z', sku: 'SKU-END', item: 'Sample item', quantity: 2, cogs: '450', notes: 'Gift', entity: 'e1', status: 'OPEN' }] })
+    }),
+  )
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/finance/cogs-endorse?scope=company&period=2026-02&page=2']}><CogsRegistersPage kind="endorse" /></MemoryRouter></QueryClientProvider>)
+  expect(await screen.findByText('Sample item')).toBeInTheDocument()
+  expect(screen.getByText('Entity One', { selector: 'td' })).toBeInTheDocument()
+  const user = userEvent.setup()
+  await user.selectOptions(screen.getByLabelText('Entity'), 'e1')
+  await waitFor(() => expect(requests.at(-1)?.searchParams.get('entity')).toBe('e1'))
+  expect(requests.at(-1)?.searchParams.get('page')).not.toBe('2')
+  await user.selectOptions(screen.getByLabelText('Scope'), 'brand:b2')
+  await waitFor(() => expect(requests.at(-1)?.searchParams.get('scope')).toBe('brand:b2'))
+  expect(requests.at(-1)?.searchParams.has('entity')).toBe(false)
+  expect(within(screen.getByLabelText('Entity')).queryByRole('option', { name: 'Entity One' })).not.toBeInTheDocument()
+  expect(screen.getByLabelText('Entity')).toHaveValue('')
 })
