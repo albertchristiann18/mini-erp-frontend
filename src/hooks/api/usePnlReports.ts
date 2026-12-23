@@ -21,7 +21,7 @@ export function useFinancialPosition(scope: FinanceScope, period: string, enable
   return useQuery<Awaited<ReturnType<typeof getFinancialPosition>>, ApiError>({
     queryKey: pnlReportKeys.list({ company, scope, period, report: 'financial-position' }),
     queryFn: () => getFinancialPosition(scope, period),
-    enabled: !!company && !!period && enabled && scope.startsWith('entity:'), staleTime: 0,
+    enabled: !!company && !!period && enabled, staleTime: 0,
   })
 }
 

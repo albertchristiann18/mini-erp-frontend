@@ -1,15 +1,17 @@
 import { Input } from '../../components/ui/input'
-import type { FinanceCashAccount, FinanceSubcategory, RecapFilters } from '../../types/finance'
+import type { FinanceCashAccount, FinanceScopeOptions, FinanceSubcategory, RecapFilters } from '../../types/finance'
+import { EntityFilter } from './EntityFilter'
 import { categoryOptions, directionOptions } from './recapOptions'
 
 interface RecapFilterBarProps {
   filters: RecapFilters
   accounts: FinanceCashAccount[]
+  scopes: FinanceScopeOptions
   subcategories: FinanceSubcategory[]
   onChange: (key: keyof RecapFilters, value: string) => void
 }
 
-export function RecapFilterBar({ filters, accounts, subcategories, onChange }: RecapFilterBarProps) {
+export function RecapFilterBar({ filters, accounts, scopes, subcategories, onChange }: RecapFilterBarProps) {
   const selects = [
     { key: 'account', label: 'Account', options: accounts },
     { key: 'category', label: 'Category', options: categoryOptions },
@@ -23,6 +25,7 @@ export function RecapFilterBar({ filters, accounts, subcategories, onChange }: R
 
   return (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6" aria-label="Transaction filters">
+      <EntityFilter scope={filters.scope} scopes={scopes} value={filters.entity ?? ''} onChange={value => onChange('entity', value)} />
       <label className="grid gap-1 text-sm">
         From date
         <Input type="date" value={filters.date_from ?? ''} max={filters.date_to} onChange={event => onChange('date_from', event.target.value)} />

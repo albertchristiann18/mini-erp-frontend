@@ -1,13 +1,21 @@
-import { Fragment } from 'react'
+import { Fragment, useState } from 'react'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
 import { cn, formatDate, formatIDR } from '../../lib/utils'
-import type { FinancialPosition, FinancialPositionLedgerRow, FinancialPositionLine } from '../../types/finance'
+import type { FinanceScopeOptions, FinancialPosition, FinancialPositionLedgerRow, FinancialPositionLine } from '../../types/finance'
 
 function amount(value: `${number}` | null) {
   return value === null ? 'Unavailable' : formatIDR(value)
 }
 
-function Lines({ title, lines }: { title: string; lines: FinancialPositionLine[] }) {
+function Lines({ title, lines, scopes }: { title: string; lines: FinancialPositionLine[]; scopes?: FinanceScopeOptions }) {
+  const [expanded, setExpanded] = useState<string[]>([])
+  const toggle = (key: string) => setExpanded(current => current.includes(key) ? current.filter(item => item !== key) : [...current, key])
+  const entities = (rows: NonNullable<FinancialPositionLine['entities']>, indent: string) => rows.map(row => (
+    <Fragment key={row.entity}>
+      <TableRow><th scope="row" className={cn('py-1 text-left font-normal', indent)}>{scopes?.entities.find(item => item.id === row.entity)?.name ?? row.entity}</th><TableCell className="px-0 py-1 text-right tabular-nums">{amount(row.amount)}</TableCell></TableRow>
+      {row.rows?.map((detail, index) => <TableRow key={detail.id ?? index}><th scope="row" className="py-1 pl-16 text-left font-normal">{detail.label}</th><TableCell className="px-0 py-1 text-right tabular-nums">{amount(detail.amount)}</TableCell></TableRow>)}
+    </Fragment>
+  ))
   return (
     <section>
       <h3 className="mb-2 font-semibold">{title}</h3>
@@ -15,10 +23,17 @@ function Lines({ title, lines }: { title: string; lines: FinancialPositionLine[]
         {lines.map(line => (
           <Fragment key={line.key}>
             <TableRow className={cn(['total', 'difference', 'closing'].includes(line.key) && 'border-t font-semibold')}>
-              <th scope="row" className="py-1 text-left">{line.label}</th>
+              <th scope="row" className="py-1 text-left">{line.entities?.length ? <button type="button" aria-expanded={expanded.includes(line.key)} onClick={() => toggle(line.key)}><span aria-hidden="true">{expanded.includes(line.key) ? '▾ ' : '▸ '}</span>{line.label}</button> : line.label}</th>
               <TableCell className="px-0 py-1 text-right tabular-nums">{amount(line.amount)}</TableCell>
             </TableRow>
-            {line.rows?.map((row, index) => (
+            {expanded.includes(line.key) && line.brands?.map(brand => (
+              <Fragment key={brand.brand}>
+                <TableRow><th scope="row" className="py-1 pl-4 text-left font-normal"><button type="button" aria-expanded={expanded.includes(`${line.key}:${brand.brand}`)} onClick={() => toggle(`${line.key}:${brand.brand}`)}><span aria-hidden="true">{expanded.includes(`${line.key}:${brand.brand}`) ? '▾ ' : '▸ '}</span>{scopes?.brands.find(item => item.id === brand.brand)?.name ?? brand.brand}</button></th><TableCell className="px-0 py-1 text-right tabular-nums">{amount(brand.amount)}</TableCell></TableRow>
+                {expanded.includes(`${line.key}:${brand.brand}`) && entities(brand.entities, 'pl-8')}
+              </Fragment>
+            ))}
+            {expanded.includes(line.key) && !line.brands && line.entities && entities(line.entities, 'pl-4')}
+            {!line.entities && line.rows?.map((row, index) => (
               <TableRow key={row.id ?? index}>
                 <th scope="row" className="py-1 pl-4 text-left font-normal">{row.label}</th>
                 <TableCell className="px-0 py-1 text-right tabular-nums">{amount(row.amount)}</TableCell>
@@ -31,7 +46,7 @@ function Lines({ title, lines }: { title: string; lines: FinancialPositionLine[]
   )
 }
 
-function LedgerSide({ title, rows }: { title: string; rows: FinancialPositionLedgerRow[] }) {
+function LedgerSide({ title, rows, scopes }: { title: string; rows: FinancialPositionLedgerRow[]; scopes?: FinanceScopeOptions }) {
   return (
     <div>
       <h4 className="mb-1 font-semibold">{title}</h4>
@@ -43,7 +58,7 @@ function LedgerSide({ title, rows }: { title: string; rows: FinancialPositionLed
           <TableBody>{rows.map((row, index) => (
             <TableRow key={index}>
               <TableCell>{row.timestamp ? formatDate(row.timestamp) : '—'}</TableCell>
-              <TableCell>{row.label}</TableCell>
+              <TableCell><span>{row.label}</span>{row.entity && <> ({scopes?.entities.find(item => item.id === row.entity)?.name ?? row.entity})</>}</TableCell>
               <TableCell className="text-right tabular-nums">{amount(row.amount)}</TableCell>
             </TableRow>
           ))}</TableBody>
@@ -53,7 +68,7 @@ function LedgerSide({ title, rows }: { title: string; rows: FinancialPositionLed
   )
 }
 
-export function FinancialPositionReport({ data }: { data: FinancialPosition }) {
+export function FinancialPositionReport({ data, scopes }: { data: FinancialPosition; scopes?: FinanceScopeOptions }) {
   const re = data.re_statement
   return (
     <div className="space-y-6">
@@ -61,16 +76,13 @@ export function FinancialPositionReport({ data }: { data: FinancialPosition }) {
       {data.assets.length === 0 && data.liabilities_equity.length === 0 && <p>No balance sheet data.</p>}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
         <div className="grid gap-6 rounded-md border p-4 md:grid-cols-2">
-          <Lines title="Assets" lines={data.assets} />
-          <Lines title="Liabilities & Equity" lines={data.liabilities_equity} />
+          <Lines title="Assets" lines={data.assets} scopes={scopes} />
+          <Lines title="Liabilities & Equity" lines={data.liabilities_equity} scopes={scopes} />
         </div>
         <aside className="h-fit rounded-md border p-4">
-          <Lines title="Retained Earnings Statement" lines={[
-            { key: 'opening', label: 'Opening', amount: re.opening },
-            { key: 'net_profit', label: 'Net Profit', amount: re.net_profit },
-            { key: 'adjustment_inventory', label: 'Adjustment Inventory', amount: re.adjustment_inventory },
-            { key: 'closing', label: 'Closing', amount: re.closing },
-          ]} />
+          <Lines title="Retained Earnings Statement" scopes={scopes} lines={([
+            ['opening', 'Opening'], ['net_profit', 'Net Profit'], ['adjustment_inventory', 'Adjustment Inventory'], ['closing', 'Closing'],
+          ] as const).map(([key, label]) => ({ key, label, amount: re[key], entities: re.entities?.map(row => ({ entity: row.entity, amount: row[key] })), brands: re.brands?.map(brand => ({ brand: brand.brand, amount: brand[key], entities: brand.entities.map(row => ({ entity: row.entity, amount: row[key] })) })) }))} />
         </aside>
       </div>
       <section className="space-y-4">
@@ -80,8 +92,8 @@ export function FinancialPositionReport({ data }: { data: FinancialPosition }) {
           <section key={block.block} className="rounded-md border p-4">
             <h3 className="mb-3 font-semibold">{block.block}</h3>
             <div className="grid gap-6 lg:grid-cols-2">
-              <LedgerSide title="In" rows={block.in} />
-              <LedgerSide title="Out" rows={block.out} />
+              <LedgerSide title="In" rows={block.in} scopes={scopes} />
+              <LedgerSide title="Out" rows={block.out} scopes={scopes} />
             </div>
           </section>
         ))}

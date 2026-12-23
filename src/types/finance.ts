@@ -150,6 +150,7 @@ export type FinanceOpeningsWrite = { entity: string; period: string } & (
 export interface RecapFilters {
   scope: FinanceScope
   period: string
+  entity?: string
   page?: number
   date_from?: string
   date_to?: string
@@ -188,17 +189,23 @@ export interface PnlReportHeader {
 export interface FinancialPosition extends PnlReportHeader {
   assets: FinancialPositionLine[]
   liabilities_equity: FinancialPositionLine[]
-  re_statement: { opening: `${number}`; net_profit: `${number}`; adjustment_inventory: `${number}`; closing: `${number}` }
+  re_statement: FinancialPositionStatement & { entities?: FinancialPositionStatementEntity[]; brands?: (FinancialPositionStatement & { brand: string; entities: FinancialPositionStatementEntity[] })[] }
   ledger_blocks: { block: string; in: FinancialPositionLedgerRow[]; out: FinancialPositionLedgerRow[] }[]
 }
 
 export interface FinancialPositionLine {
   key: string; label: string; amount: `${number}` | null
   rows?: { id?: string; label: string; amount: `${number}` | null }[]
+  entities?: FinancialPositionEntity[]
+  brands?: { brand: string; amount: `${number}` | null; entities: FinancialPositionEntity[] }[]
 }
 
+interface FinancialPositionEntity { entity: string; amount: `${number}` | null; rows?: FinancialPositionLine['rows'] }
+type FinancialPositionStatement = { opening: `${number}` | null; net_profit: `${number}` | null; adjustment_inventory: `${number}` | null; closing: `${number}` | null }
+type FinancialPositionStatementEntity = FinancialPositionStatement & { entity: string }
+
 export interface FinancialPositionLedgerRow {
-  timestamp: string | null; label: string; amount: `${number}`
+  timestamp: string | null; label: string; amount: `${number}`; entity?: string
 }
 
 export interface CogsSalesRow {
@@ -222,7 +229,7 @@ export interface CogsListing extends PnlReportHeader {
 }
 
 export interface PnlIncomeStatement extends PnlReportHeader {
-  lines: { key: string; label: string; amount: `${number}`; entities: { entity: string; amount: `${number}` }[] }[]
+  lines: { key: string; label: string; amount: `${number}` | null; entities: { entity: string; amount: `${number}` | null }[]; brands?: { brand: string; amount: `${number}` | null; entities: { entity: string; amount: `${number}` | null }[] }[] }[]
 }
 
 export interface PnlSalesExpenses extends PnlReportHeader {
@@ -231,16 +238,21 @@ export interface PnlSalesExpenses extends PnlReportHeader {
     marketplace_fee: { total: `${number}`; items: { name: string; amount: `${number}` }[] }
     pph22: `${number}`; return_cost: `${number}`; net: `${number}`
   }[]
+  channels_by_entity?: { entity: string; channels: PnlSalesExpenses['channels'] }[]
+  channels_by_brand?: { brand: string; entities: { entity: string; channels: PnlSalesExpenses['channels'] }[] }[]
   expenses: {
     category: string; total: `${number}`
     subcategories: { id: string | null; name: string; total: `${number}`; rows: {
       id: string; entity: string; date: string; label: string; amount: `${number}`
     }[] }[]
+    entities?: { entity: string; total: `${number}`; subcategories: PnlSalesExpenses['expenses'][number]['subcategories'] }[]
+    brands?: { brand: string; total: `${number}`; entities: { entity: string; total: `${number}`; subcategories: PnlSalesExpenses['expenses'][number]['subcategories'] }[] }[]
   }[]
 }
 
 export interface RecapRow {
   id: string
+  entity?: string
   cash_account: string
   occurred_at: string
   category: string

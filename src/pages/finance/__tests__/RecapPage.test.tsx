@@ -93,6 +93,115 @@ function registerReferences(hasOpenings = true) {
   )
 }
 
+it('shows and filters recap transactions by entity in company scope', async () => {
+  registerReferences()
+  const requests: URL[] = []
+  server.use(http.get(`${apiBaseUrl}/finance/recap/`, ({ request }) => {
+    requests.push(new URL(request.url))
+    return HttpResponse.json({ ...emptyListing, count: 1, results: [{ ...row, entity: 'e1' }] })
+  }))
+  renderPage('?scope=company&period=2026-02&page=2')
+  expect(await screen.findByText('Office rent')).toBeInTheDocument()
+  expect(screen.getByRole('columnheader', { name: 'Entity' })).toBeInTheDocument()
+  expect(screen.getByText('Example Entity', { selector: 'td' })).toBeInTheDocument()
+  await userEvent.selectOptions(screen.getByLabelText('Entity'), 'e1')
+  await waitFor(() => expect(Object.fromEntries(requests.at(-1)!.searchParams)).toMatchObject({ scope: 'company', entity: 'e1' }))
+  expect(requests.at(-1)?.searchParams.get('page')).not.toBe('2')
+  await userEvent.selectOptions(screen.getByLabelText('Scope'), 'brand:b1')
+  await waitFor(() => expect(requests.at(-1)?.searchParams.get('scope')).toBe('brand:b1'))
+  expect(requests.at(-1)?.searchParams.has('entity')).toBe(false)
+  expect(screen.getByLabelText('Entity')).toHaveValue('')
+})
+
+it('clears an incompatible account and limits accounts when selecting an entity', async () => {
+  registerReferences()
+  const requests: URL[] = []
+  server.use(
+    http.get(`${apiBaseUrl}/finance/scopes/`, () => HttpResponse.json({
+      brands: [{ id: 'b1', name: 'Example Brand' }],
+      entities: [{ id: 'e1', name: 'First Entity', brand_id: 'b1' }, { id: 'e2', name: 'Second Entity', brand_id: 'b1' }],
+    })),
+    http.get(`${apiBaseUrl}/finance/cash-accounts/`, () => HttpResponse.json({ next: null, results: [
+      { id: 'bank-1', name: 'First Bank', is_active: true, business_entity_id: 'e1' },
+      { id: 'bank-2', name: 'Second Bank', is_active: true, business_entity_id: 'e2' },
+    ] })),
+    http.get(`${apiBaseUrl}/finance/recap/`, ({ request }) => {
+      requests.push(new URL(request.url))
+      return HttpResponse.json(emptyListing)
+    }),
+  )
+  renderPage('?scope=company&period=2026-02&account=bank-1')
+  await screen.findByText('No Recap transactions match these filters.')
+  await userEvent.selectOptions(screen.getByLabelText('Entity'), 'e2')
+  await waitFor(() => expect(requests.at(-1)?.searchParams.get('entity')).toBe('e2'))
+  expect(requests.at(-1)?.searchParams.has('account')).toBe(false)
+  expect(screen.getByLabelText('Account')).toHaveValue('')
+  expect(within(screen.getByLabelText('Account')).queryByRole('option', { name: 'First Bank' })).not.toBeInTheDocument()
+  expect(within(screen.getByLabelText('Account')).getByRole('option', { name: 'Second Bank' })).toBeInTheDocument()
+})
+
+it('ignores an entity outside the selected brand', async () => {
+  registerReferences()
+  const requests: URL[] = []
+  server.use(http.get(`${apiBaseUrl}/finance/recap/`, ({ request }) => {
+    requests.push(new URL(request.url))
+    return HttpResponse.json(emptyListing)
+  }))
+  renderPage('?scope=brand:b1&period=2026-02&entity=other')
+  await screen.findByText('No Recap transactions match these filters.')
+  expect(requests.at(-1)?.searchParams.get('scope')).toBe('brand:b1')
+  expect(requests.at(-1)?.searchParams.has('entity')).toBe(false)
+})
+
+it('ignores an unknown entity in a company link', async () => {
+  registerReferences()
+  const requests: URL[] = []
+  server.use(http.get(`${apiBaseUrl}/finance/recap/`, ({ request }) => {
+    requests.push(new URL(request.url))
+    return HttpResponse.json(emptyListing)
+  }))
+  renderPage('?scope=company&period=2026-02&entity=unknown')
+  await screen.findByText('No Recap transactions match these filters.')
+  expect(requests.length).toBeGreaterThan(0)
+  expect(requests.every(request => !request.searchParams.has('entity'))).toBe(true)
+  expect(screen.getByLabelText('Entity')).toHaveValue('')
+})
+
+it('ignores an incompatible account in a loaded entity filter link', async () => {
+  registerReferences()
+  const requests: URL[] = []
+  server.use(
+    http.get(`${apiBaseUrl}/finance/scopes/`, () => HttpResponse.json({ brands: [], entities: [{ id: 'e1', name: 'First Entity', brand_id: 'b1' }, { id: 'e2', name: 'Second Entity', brand_id: 'b1' }] })),
+    http.get(`${apiBaseUrl}/finance/recap/`, ({ request }) => {
+      requests.push(new URL(request.url))
+      return HttpResponse.json(emptyListing)
+    }),
+  )
+  renderPage('?scope=company&period=2026-02&entity=e2&account=bank-1')
+  await screen.findByText('No Recap transactions match these filters.')
+  expect(requests.length).toBeGreaterThan(0)
+  expect(requests.every(request => !request.searchParams.has('account'))).toBe(true)
+  expect(requests.at(-1)?.searchParams.get('entity')).toBe('e2')
+  expect(screen.getByLabelText('Account')).toHaveValue('')
+  await userEvent.selectOptions(screen.getByLabelText('Entity'), '')
+  await waitFor(() => expect(requests.at(-1)?.searchParams.has('entity')).toBe(false))
+  expect(requests.at(-1)?.searchParams.has('account')).toBe(false)
+  expect(screen.getByLabelText('Account')).toHaveValue('')
+})
+
+it('keeps a compatible account in a loaded entity filter link', async () => {
+  registerReferences()
+  const requests: URL[] = []
+  server.use(http.get(`${apiBaseUrl}/finance/recap/`, ({ request }) => {
+    requests.push(new URL(request.url))
+    return HttpResponse.json(emptyListing)
+  }))
+  renderPage('?scope=company&period=2026-02&entity=e1&account=bank-1')
+  await screen.findByText('No Recap transactions match these filters.')
+  expect(requests.at(-1)?.searchParams.get('account')).toBe('bank-1')
+  expect(screen.getByLabelText('Account')).toHaveValue('bank-1')
+})
+
 it('opens the close dialog for an entity and shows its statement balance prefill', async () => {
   auth.role = 'finance'
   registerReferences()

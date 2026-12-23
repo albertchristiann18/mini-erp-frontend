@@ -65,8 +65,9 @@ export function RecapTable({ listing, filters, accounts, scopes, onEdit }: Recap
               )}
               {listing.results.map(row => {
                 const account = accounts.find(option => option.id === row.cash_account)
-                const entity = scopes.entities.find(option => option.id === account?.business_entity_id)
-                const closed = listing.statuses.find(status => status.entity === account?.business_entity_id)?.status === 'CLOSED'
+                const entityId = row.entity ?? account?.business_entity_id
+                const entity = scopes.entities.find(option => option.id === entityId)
+                const closed = listing.statuses.find(status => status.entity === entityId)?.status === 'CLOSED'
                 return (
                   <TableRow key={row.id}>
                     <TableCell>{recapDate.format(new Date(row.occurred_at))}</TableCell>

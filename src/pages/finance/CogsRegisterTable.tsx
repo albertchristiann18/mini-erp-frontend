@@ -3,12 +3,12 @@ import { Empty } from '../../components/ui/queryPrimitives'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
 import { channelName } from '../../hooks/finance/financePeriod'
 import { formatIDR } from '../../lib/utils'
-import type { CogsListing } from '../../types/finance'
+import type { CogsListing, FinanceScope, FinanceScopeOptions } from '../../types/finance'
 import type { MarketplaceConnection } from '../../types/marketplace'
 
 const date = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' })
 
-interface CogsRegisterTableProps { listing: CogsListing; kind: 'sales' | 'endorse'; channels?: MarketplaceConnection[] }
+interface CogsRegisterTableProps { listing: CogsListing; kind: 'sales' | 'endorse'; channels?: MarketplaceConnection[]; scopes?: FinanceScopeOptions; scope: FinanceScope }
 
 function Money({ amount }: { amount: `${number}` }) {
   return <>{formatIDR(amount, 0)}</>
@@ -18,11 +18,12 @@ function Time({ value }: { value: string }) {
   return <time dateTime={value}>{date.format(new Date(value))}</time>
 }
 
-export function CogsRegisterTable({ listing, kind, channels }: CogsRegisterTableProps) {
+export function CogsRegisterTable({ listing, kind, channels, scopes, scope }: CogsRegisterTableProps) {
   const summary = listing.summary
   const headings = kind === 'sales'
     ? ['Confirmed date/time (WIB)', 'Order ID', 'Channel', 'SKU', 'Qty', 'COGS/unit', 'COGS × Qty', 'FIFO layers', 'Gross', 'Status']
     : ['Date (WIB)', 'SKU', 'Item', 'Qty', 'COGS (FIFO)', 'Notes', 'Status']
+  if (!scope.startsWith('entity:')) headings.unshift('Entity')
   return <>
     {summary && <dl className="flex flex-wrap gap-4 rounded-md border bg-muted/30 p-4 text-sm">
       {([
@@ -39,6 +40,7 @@ export function CogsRegisterTable({ listing, kind, channels }: CogsRegisterTable
     {listing.results.length === 0 ? <Empty message="No entries match these filters." /> : <div className="rounded-md border"><Table aria-label={`COGS ${kind}`}>
       <TableHeader><TableRow>{headings.map(label => <TableHead key={label}>{label}</TableHead>)}</TableRow></TableHeader>
       <TableBody>{listing.results.map(row => <TableRow key={row.id}>
+        {!scope.startsWith('entity:') && <TableCell>{scopes?.entities.find(entity => entity.id === row.entity)?.name ?? 'Entity'}</TableCell>}
         {'confirmed' in row ? <>
           <TableCell><Time value={row.confirmed} /></TableCell>
           <TableCell>{row.order_number}</TableCell>

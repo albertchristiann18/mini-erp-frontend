@@ -15,6 +15,104 @@ vi.mock('../../../contexts/AuthContext', () => ({
 
 registerApiServer()
 
+it('groups company period statuses by brand and shows closed dates', async () => {
+  server.use(
+    http.get(`${apiBaseUrl}/finance/scopes/`, () => HttpResponse.json({ brands: [{ id: 'brand-1', name: 'North Brand' }], entities: [
+      { id: 'entity-1', name: 'First Entity', brand_id: 'brand-1' },
+      { id: 'entity-2', name: 'Second Entity', brand_id: 'brand-1' },
+      { id: 'entity-3', name: 'Third Entity', brand_id: 'brand-1' },
+    ] })),
+    http.get(`${apiBaseUrl}/finance/cutoff/`, () => HttpResponse.json({ cutoff_day: 25, cutoff_time: '22:00:00' })),
+    http.get(`${apiBaseUrl}/finance/reports/income-statement/`, () => HttpResponse.json({
+      scope: 'company', period: { start: '', end: '' }, lines: [], statuses: [
+        { entity: 'entity-1', status: 'OPEN', closed_at: null },
+        { entity: 'entity-2', status: 'CLOSED', closed_at: '2026-02-26T00:00:00Z' },
+        { entity: 'entity-3', status: 'STALE', closed_at: null },
+      ],
+    })),
+  )
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/?scope=company&period=2026-02']}><PnlReportsPage section="income-statement" /></MemoryRouter></QueryClientProvider>)
+  const brand = await within(screen.getByLabelText('Period status')).findByRole('group', { name: 'North Brand' })
+  expect(brand).toHaveTextContent('First Entity · Open')
+  expect(brand).toHaveTextContent('Second Entity · Closed')
+  expect(brand).toHaveTextContent('Third Entity · Stale')
+  expect(within(brand).getByText('2026-02-26')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Reopen' })).not.toBeInTheDocument()
+})
+
+it('reveals company sales and expense details by brand and entity', async () => {
+  const channel = { channel: 'SHOPEE', entity: 'entity-1', gross: '1200', refunds: '0', seller_vouchers: '0', marketplace_fee: { total: '0', items: [] }, pph22: '0', return_cost: '0', net: '1200' }
+  const expense = { entity: 'entity-1', total: '500', subcategories: [{ id: 'sub-1', name: 'Supplies', total: '500', rows: [] }] }
+  server.use(
+    http.get(`${apiBaseUrl}/finance/scopes/`, () => HttpResponse.json({ brands: [{ id: 'brand-1', name: 'North Brand' }], entities: [{ id: 'entity-1', name: 'North Entity', brand_id: 'brand-1' }] })),
+    http.get(`${apiBaseUrl}/finance/cutoff/`, () => HttpResponse.json({ cutoff_day: 25, cutoff_time: '22:00:00' })),
+    http.get(`${apiBaseUrl}/marketplace-connections/`, () => HttpResponse.json({ next: null, results: [] })),
+    http.get(`${apiBaseUrl}/finance/reports/income-statement/`, () => HttpResponse.json({
+      scope: 'company', period: { start: '', end: '' }, statuses: [], lines: [
+        { key: 'gross', label: 'Gross Revenue', amount: '1234', entities: [{ entity: 'entity-1', amount: '1234' }], brands: [{ brand: 'brand-1', amount: '1234', entities: [{ entity: 'entity-1', amount: '1234' }] }] },
+        { key: 'net', label: 'Net Revenue', amount: '987', entities: [{ entity: 'entity-1', amount: '987' }], brands: [{ brand: 'brand-1', amount: '987', entities: [{ entity: 'entity-1', amount: '987' }] }] },
+      ],
+    })),
+    http.get(`${apiBaseUrl}/finance/reports/sales-expenses/`, () => HttpResponse.json({
+      scope: 'company', period: { start: '', end: '' }, statuses: [], channels: [channel],
+      channels_by_entity: [{ entity: 'entity-1', channels: [channel] }],
+      channels_by_brand: [{ brand: 'brand-1', entities: [{ entity: 'entity-1', channels: [channel] }] }],
+      expenses: [{ category: 'Other', total: '500', subcategories: expense.subcategories, entities: [expense], brands: [{ brand: 'brand-1', total: '500', entities: [expense] }] }],
+    })),
+  )
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/?scope=company&period=2026-02']}><PnlReportsPage section="sales-expenses" /></MemoryRouter></QueryClientProvider>)
+  const user = userEvent.setup()
+  const sales = await screen.findByRole('region', { name: 'Sales' })
+  expect(await within(sales).findByText(/Gross Revenue.*1\.234/, { selector: 'p' })).toBeInTheDocument()
+  expect(within(sales).getByText(/Net Revenue.*987/, { selector: 'p' })).toBeInTheDocument()
+  expect(within(sales).queryByText('Shopee')).not.toBeInTheDocument()
+  const brand = within(sales).getByRole('button', { name: /North Brand/ })
+  expect(brand).toHaveTextContent('1.234')
+  expect(brand).toHaveTextContent('987')
+  await user.click(brand)
+  const entity = within(sales).getByRole('button', { name: /North Entity/ })
+  expect(entity).toHaveTextContent('1.234')
+  expect(entity).toHaveTextContent('987')
+  await user.click(entity)
+  expect(within(sales).getByText('Shopee')).toBeInTheDocument()
+  const expenses = screen.getByRole('region', { name: 'Expenses' })
+  expect(within(expenses).queryByText('Supplies')).not.toBeInTheDocument()
+  await user.click(within(expenses).getByRole('button', { name: /Other/ }))
+  await user.click(within(expenses).getByRole('button', { name: /North Brand/ }))
+  await user.click(within(expenses).getByRole('button', { name: /North Entity/ }))
+  expect(within(expenses).getByText(/Supplies/)).toBeInTheDocument()
+})
+
+it('reveals company income statement amounts by brand and entity', async () => {
+  server.use(
+    http.get(`${apiBaseUrl}/finance/scopes/`, () => HttpResponse.json({
+      brands: [{ id: 'brand-1', name: 'North Brand' }],
+      entities: [{ id: 'entity-1', name: 'North Entity', brand_id: 'brand-1' }],
+    })),
+    http.get(`${apiBaseUrl}/finance/cutoff/`, () => HttpResponse.json({ cutoff_day: 25, cutoff_time: '22:00:00' })),
+    http.get(`${apiBaseUrl}/finance/reports/income-statement/`, () => HttpResponse.json({
+      scope: 'company', period: { start: '', end: '' }, statuses: [],
+      lines: [{ key: 'gross', label: 'Gross Revenue', amount: '1200', entities: [{ entity: 'entity-1', amount: '1200' }], brands: [{ brand: 'brand-1', amount: '1200', entities: [{ entity: 'entity-1', amount: '1200' }] }] }],
+    })),
+  )
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/?scope=company&period=2026-02']}><PnlReportsPage section="income-statement" /></MemoryRouter></QueryClientProvider>)
+  const gross = await screen.findByText('Gross Revenue')
+  expect(gross.closest('tr')).toHaveTextContent('1.200')
+  const table = within(gross.closest('table') as HTMLElement)
+  expect(table.queryByText('North Brand')).not.toBeInTheDocument()
+  expect(table.queryByText('North Entity')).not.toBeInTheDocument()
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: /Gross Revenue/ }))
+  expect(table.getByText('North Brand').closest('tr')).toHaveTextContent('1.200')
+  expect(table.queryByText('North Entity')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: /North Brand/ }))
+  expect(table.getByText('North Entity').closest('tr')).toHaveTextContent('1.200')
+})
+
 it('shows a read-only income statement and preserves report filters in the sales tab', async () => {
   server.use(
     http.get(`${apiBaseUrl}/finance/scopes/`, () => HttpResponse.json({ brands: [], entities: [] })),

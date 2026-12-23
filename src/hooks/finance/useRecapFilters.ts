@@ -14,6 +14,10 @@ export function useRecapFilters() {
   const selectedScope = scopeParam && scopePattern.test(scopeParam) ? scopeParam as FinanceScope : undefined
   const firstEntity = scopes.data?.entities[0]
   const scope = selectedScope ?? (firstEntity ? `entity:${firstEntity.id}` : 'company')
+  const requestedEntity = search.get('entity') || undefined
+  const entity = scope.startsWith('entity:')
+    ? requestedEntity === scope.slice(7) ? requestedEntity : undefined
+    : scopes.data?.entities.some(option => option.id === requestedEntity && (scope === 'company' || option.brand_id === scope.slice(6))) ? requestedEntity : undefined
   const periodParam = search.get('period') ?? ''
   const hasPeriod = month.test(periodParam)
   const from = search.get('from')
@@ -38,6 +42,7 @@ export function useRecapFilters() {
   const filters: RecapFilters = {
     scope,
     period,
+    entity,
     page: Number.isSafeInteger(page) && page > 0 ? page : 1,
     date_from: search.get('date_from') || undefined,
     date_to: search.get('date_to') || undefined,
@@ -47,17 +52,22 @@ export function useRecapFilters() {
     direction: search.get('direction') || undefined,
   }
 
-  function updateFilter(key: keyof RecapFilters, value: string) {
+  function updateFilter(key: keyof RecapFilters, value: string, clearAccount = false) {
     setSearch(current => {
       const next = new URLSearchParams(current)
       if (value) next.set(key, value)
       else next.delete(key)
       if (key !== 'page') next.delete('page')
-      if (key === 'scope') next.delete('account')
+      if (key === 'scope') {
+        next.delete('account')
+        next.delete('entity')
+      }
       if (key === 'category') next.delete('subcategory')
+      if (clearAccount) next.delete('account')
       return next
     })
   }
 
-  return { filters, updateFilter, scopes, cutoff, ready }
+  const registerReady = ready && (!requestedEntity || scope.startsWith('entity:') || !!scopes.data)
+  return { filters, updateFilter, scopes, cutoff, ready, registerReady }
 }
