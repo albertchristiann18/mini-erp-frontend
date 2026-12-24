@@ -1,6 +1,6 @@
 import { http } from '../lib/http'
 import type { StockAdjustment } from '../types/inventory'
-import type { AvgSalesResult, Product, ProductVariant, ProductVariantStock, Warehouse, StockMovement, StockClosingRow, Category, PaginatedResponse, InventorySummaryResponse, Supplier, ProductSupplier, CompanyMarketplace, BusinessEntity } from '../types/inventory'
+import type { AvgSalesResult, Product, ProductVariant, ProductVariantStock, Warehouse, StockMovement, StockClosingRow, Category, PaginatedResponse, InventorySummaryResponse, Supplier, ProductSupplier, BusinessEntity } from '../types/inventory'
 
 export const getCategories = (params?: Record<string, string | number>): Promise<PaginatedResponse<Category>> =>
   http.get<PaginatedResponse<Category>>('/category/', { params })
@@ -170,25 +170,13 @@ export const deleteProductSupplier = (id: string): Promise<unknown> =>
 export const updateProductSupplier = (id: string, data: { supplier_link: string | null }): Promise<ProductSupplier> =>
   http.patch<ProductSupplier>(`/product-suppliers/${id}/`, data)
 
-export const getCompanyMarketplaces = (params?: Record<string, string | number>): Promise<PaginatedResponse<CompanyMarketplace>> =>
-  http.get<PaginatedResponse<CompanyMarketplace>>('/company-marketplaces/', { params })
-
-export const createCompanyMarketplace = (data: { name: string; is_active?: boolean }): Promise<CompanyMarketplace> =>
-  http.post<CompanyMarketplace>('/company-marketplaces/', data)
-
-export const updateCompanyMarketplace = (id: string, data: Partial<{ name: string; is_active: boolean }>): Promise<CompanyMarketplace> =>
-  http.patch<CompanyMarketplace>(`/company-marketplaces/${id}/`, data)
-
-export const deleteCompanyMarketplace = (id: string): Promise<unknown> =>
-  http.delete(`/company-marketplaces/${id}/`)
-
 export const getBusinessEntities = (params?: Record<string, string | number>): Promise<PaginatedResponse<BusinessEntity>> =>
   http.get<PaginatedResponse<BusinessEntity>>('/business-entities/', { params })
 
-export const createBusinessEntity = (data: { name: string; marketplace_id: string; is_active?: boolean }): Promise<BusinessEntity> =>
+export const createBusinessEntity = (data: { name: string; is_active?: boolean }): Promise<BusinessEntity> =>
   http.post<BusinessEntity>('/business-entities/', data)
 
-export const updateBusinessEntity = (id: string, data: Partial<{ name: string; marketplace_id: string; is_active: boolean }>): Promise<BusinessEntity> =>
+export const updateBusinessEntity = (id: string, data: Partial<{ name: string; is_active: boolean }>): Promise<BusinessEntity> =>
   http.patch<BusinessEntity>(`/business-entities/${id}/`, data)
 
 export const deleteBusinessEntity = (id: string): Promise<unknown> =>

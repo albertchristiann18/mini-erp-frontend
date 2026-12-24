@@ -8,14 +8,12 @@ import { authSession, idleMutation, querySuccess } from '../../../test/queryHook
 import BusinessEntitiesPage from '../BusinessEntitiesPage'
 
 const mockUseBusinessEntities = vi.fn()
-const mockUseCompanyMarketplaces = vi.fn()
 const mockUseCreateBusinessEntity = vi.fn()
 const mockUseUpdateBusinessEntity = vi.fn()
 const mockUseAuth = vi.fn()
 
 vi.mock('../../../hooks/api/inventory', () => ({
   useBusinessEntities: (...args: unknown[]) => mockUseBusinessEntities(...args),
-  useCompanyMarketplaces: (...args: unknown[]) => mockUseCompanyMarketplaces(...args),
   useCreateBusinessEntity: (...args: unknown[]) => mockUseCreateBusinessEntity(...args),
   useUpdateBusinessEntity: (...args: unknown[]) => mockUseUpdateBusinessEntity(...args),
 }))
@@ -44,15 +42,9 @@ const mockEntities = [
   { id: 'be2', company_id: 'c1', name: 'Toko B', marketplace_id: 'm2', marketplace_name: 'Tokopedia', is_active: true, cdate: '', udate: '' },
 ]
 
-const mockMarketplaces = [
-  { id: 'm1', company_id: 'c1', name: 'Shopee', is_active: true, cdate: '', udate: '' },
-  { id: 'm2', company_id: 'c1', name: 'Tokopedia', is_active: true, cdate: '', udate: '' },
-]
-
 it('test_renders_list', () => {
   mockUseAuth.mockReturnValue({ user: { is_staff: true } })
   mockUseBusinessEntities.mockReturnValue({ data: { results: mockEntities, count: 2, next: null, previous: null }, isLoading: false })
-  mockUseCompanyMarketplaces.mockReturnValue({ data: { results: mockMarketplaces, count: 2, next: null, previous: null } })
   mockUseCreateBusinessEntity.mockReturnValue({ mutateAsync: vi.fn(), isPending: false })
   mockUseUpdateBusinessEntity.mockReturnValue({ mutateAsync: vi.fn(), isPending: false })
 
@@ -65,7 +57,6 @@ it('test_renders_list', () => {
 it('test_empty_state', () => {
   mockUseAuth.mockReturnValue({ user: { is_staff: true } })
   mockUseBusinessEntities.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null }, isLoading: false })
-  mockUseCompanyMarketplaces.mockReturnValue({ data: { results: mockMarketplaces, count: 2, next: null, previous: null } })
   mockUseCreateBusinessEntity.mockReturnValue({ mutateAsync: vi.fn(), isPending: false })
   mockUseUpdateBusinessEntity.mockReturnValue({ mutateAsync: vi.fn(), isPending: false })
 
@@ -77,7 +68,6 @@ it('test_empty_state', () => {
 it('test_shows_new_button_for_staff', () => {
   mockUseAuth.mockReturnValue({ user: { is_staff: true } })
   mockUseBusinessEntities.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null }, isLoading: false })
-  mockUseCompanyMarketplaces.mockReturnValue({ data: { results: mockMarketplaces, count: 2, next: null, previous: null } })
   mockUseCreateBusinessEntity.mockReturnValue({ mutateAsync: vi.fn(), isPending: false })
   mockUseUpdateBusinessEntity.mockReturnValue({ mutateAsync: vi.fn(), isPending: false })
 
@@ -89,7 +79,6 @@ it('test_shows_new_button_for_staff', () => {
 it('test_hides_new_button_for_non_staff', () => {
   mockUseAuth.mockReturnValue({ user: { is_staff: false } })
   mockUseBusinessEntities.mockReturnValue({ data: { results: mockEntities, count: 2, next: null, previous: null }, isLoading: false })
-  mockUseCompanyMarketplaces.mockReturnValue({ data: { results: mockMarketplaces, count: 2, next: null, previous: null } })
   mockUseCreateBusinessEntity.mockReturnValue({ mutateAsync: vi.fn(), isPending: false })
   mockUseUpdateBusinessEntity.mockReturnValue({ mutateAsync: vi.fn(), isPending: false })
 
@@ -101,7 +90,6 @@ it('test_hides_new_button_for_non_staff', () => {
 it('test_loading_state', () => {
   mockUseAuth.mockReturnValue({ user: { is_staff: true } })
   mockUseBusinessEntities.mockReturnValue({ data: undefined, isLoading: true })
-  mockUseCompanyMarketplaces.mockReturnValue({ data: { results: mockMarketplaces, count: 2, next: null, previous: null } })
   mockUseCreateBusinessEntity.mockReturnValue({ mutateAsync: vi.fn(), isPending: false })
   mockUseUpdateBusinessEntity.mockReturnValue({ mutateAsync: vi.fn(), isPending: false })
 
@@ -122,14 +110,11 @@ describe('managing business entities', () => {
     mockUseBusinessEntities.mockReturnValue(querySuccess({
       results: mockEntities, count: 2, next: null, previous: null,
     }))
-    mockUseCompanyMarketplaces.mockReturnValue(querySuccess({
-      results: mockMarketplaces, count: 2, next: null, previous: null,
-    }))
     mockUseCreateBusinessEntity.mockReturnValue(idleMutation({ mutateAsync: create }))
     mockUseUpdateBusinessEntity.mockReturnValue(idleMutation({ mutateAsync: update }))
   })
 
-  it('requires a name and marketplace before creating an inactive business entity', async () => {
+  it('creates an inactive business entity from only a name', async () => {
     const user = userEvent.setup()
     renderPage()
     await user.click(screen.getByRole('button', { name: 'New Business Entity' }))
@@ -137,16 +122,36 @@ describe('managing business entities', () => {
     const submit = within(dialog).getByRole('button', { name: 'Create' })
     expect(submit).toBeDisabled()
     await user.type(within(dialog).getByPlaceholderText('Business entity name'), ' Toko C ')
-    expect(submit).toBeDisabled()
-
-    await user.click(within(dialog).getByRole('combobox'))
-    await user.click(await screen.findByRole('option', { name: 'Tokopedia' }))
     await user.click(within(dialog).getByRole('checkbox', { name: 'Active' }))
     await user.click(submit)
 
-    expect(create).toHaveBeenCalledWith({ name: 'Toko C', marketplace_id: 'm2', is_active: false })
+    expect(create).toHaveBeenCalledWith({ name: 'Toko C', is_active: false })
     await waitFor(() => expect(dialog).not.toBeInTheDocument())
     expect(toast.success).toHaveBeenCalledWith('Business entity created')
+  })
+
+  it('shows no marketplace column or field', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    expect(screen.queryByRole('columnheader', { name: 'Marketplace' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Shopee')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'New Business Entity' }))
+    const dialog = screen.getByRole('dialog', { name: 'New Business Entity' })
+    expect(within(dialog).queryByText('Marketplace')).not.toBeInTheDocument()
+    expect(within(dialog).queryByRole('combobox')).not.toBeInTheDocument()
+  })
+
+  it('activates an inactive entity by sending only its status', async () => {
+    mockUseBusinessEntities.mockReturnValue(querySuccess({
+      results: [{ ...mockEntities[0], is_active: false }], count: 1, next: null, previous: null,
+    }))
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(screen.getByRole('button', { name: 'Activate' }))
+
+    expect(update).toHaveBeenCalledWith({ id: 'be1', data: { is_active: true } })
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Business entity activated'))
   })
 
   it('keeps the edited name available to retry after a rejected update', async () => {
@@ -162,7 +167,7 @@ describe('managing business entities', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Update' }))
 
     expect(update).toHaveBeenCalledWith({
-      id: 'be2', data: { name: 'Toko North', marketplace_id: 'm2', is_active: true },
+      id: 'be2', data: { name: 'Toko North', is_active: true },
     })
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to save business entity'))
     expect(name).toHaveValue('Toko North')

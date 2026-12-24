@@ -65,7 +65,6 @@ const navItems: NavItem[] = [
   {
     label: 'Marketplace', icon: <Store className="h-4 w-4" />,
     children: [
-      { label: 'Channels', to: '/marketplace/channels' },
       { label: 'Marketplace Settings', to: '/marketplace/settings' },
       { label: 'Shopee Settings', to: '/marketplace/shopee/settings' },
       { label: 'Shopee Webhook Logs', to: '/marketplace/shopee/webhook-logs' },
