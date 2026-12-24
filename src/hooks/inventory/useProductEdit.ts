@@ -66,7 +66,7 @@ export function useProductEdit(): UseProductEditResult {
   const uploadDimensionImageMutation = useUploadDimensionImage(id ?? '')
   const deleteDimensionImageMutation = useDeleteDimensionImage(id ?? '')
 
-  const form = useForm<ProductFormValues>({ resolver: zodResolver(productSchema) })
+  const form = useForm<ProductFormValues>({ resolver: zodResolver(productSchema), defaultValues: { category: '' } })
   const { reset, watch } = form
 
   const [photos, setPhotos] = useState<ProductPhoto[]>([])
@@ -251,8 +251,9 @@ export function useProductEdit(): UseProductEditResult {
       if (dim2Key) variantOptionsForSave[dim2Key] = dim2Options
       const activeRows = rows.filter(r => !r.removed)
       const variantsPayload: SaveVariantsPayload = { variant_options: variantOptionsForSave, variants: activeRows.map(r => ({ ...(r.id ? { id: r.id } : {}), variant_values: r.variantValues, sku_variant_code: r.sku_variant_code, base_price: r.base_price })) as SaveVariantItem[] }
-      if (!isEditing) await saveAnyVariantsMutation.mutateAsync({ productId, data: variantsPayload })
-      else await saveMutation.mutateAsync(variantsPayload)
+      // Saving an empty list on a new product would deactivate the server's Default variant.
+      if (isEditing) await saveMutation.mutateAsync(variantsPayload)
+      else if (activeRows.length > 0) await saveAnyVariantsMutation.mutateAsync({ productId, data: variantsPayload })
       const activeRowsWithPhotos = rows.filter(r => !r.removed && r.id && r.pendingPhoto)
       await Promise.allSettled(activeRowsWithPhotos.map(r => uploadAnyVariantPhotoMutation.mutateAsync({ productId, variantId: r.id!, image: r.pendingPhoto! }).catch(() => {})))
       if (dimStructureChanged) toast.warning('Struktur variasi berubah — listing Shopee mungkin perlu disinkronkan ulang')

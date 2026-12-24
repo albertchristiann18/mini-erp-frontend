@@ -34,7 +34,7 @@ export function QuickCreateVariantModal({ open, onClose, onCreated }: Props) {
 
   const { register, handleSubmit, reset, setValue, watch, formState: { errors, isSubmitting } } = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: {},
+    defaultValues: { categoryId: '' },
   })
 
   const handleClose = () => {

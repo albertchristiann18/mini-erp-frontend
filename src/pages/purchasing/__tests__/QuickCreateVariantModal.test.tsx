@@ -91,7 +91,7 @@ it('shows category required error if category not selected', async () => {
   fireEvent.submit(form)
 
   await waitFor(() => {
-    expect(screen.getByText(/expected string/i)).toBeInTheDocument()
+    expect(screen.getByText('Category is required')).toBeInTheDocument()
   })
 })
 

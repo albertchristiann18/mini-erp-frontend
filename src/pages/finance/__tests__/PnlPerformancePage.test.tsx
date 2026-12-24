@@ -23,6 +23,8 @@ function setup(url: string, requests: string[], cutoffFails = false) {
       const query = new URL(request.url).searchParams
       requests.push(query.toString())
       if (query.get('scope') === 'entity:deleted') return HttpResponse.json({ detail: 'Scope not found' }, { status: 404 })
+      if (query.get('scope')?.endsWith(':unopened')) return HttpResponse.json({ code: 'openings_required' }, { status: 409 })
+      if (query.get('scope') === 'entity:broken') return HttpResponse.json({ detail: 'Report unavailable' }, { status: 500 })
       return HttpResponse.json({ scope: query.get('scope'), from: query.get('from'), to: query.get('to'), months: [{ ...month, entities: [{ ...month, entity: 'entity-1' }] }], ratios: [{ ...ratio, entities: [{ ...ratio, entity: 'entity-1' }] }] })
     }),
   )
@@ -104,4 +106,25 @@ it('defaults the range independently of period and supports changing scope and c
   await waitFor(() => expect(Object.fromEntries(new URLSearchParams(requests.at(-1)))).toEqual({ scope: 'brand:brand-1', from: '2025-03', to: '2026-02' }))
   const tab = new URL(screen.getByRole('link', { name: 'Income Statement' }).getAttribute('href') ?? '', 'https://example.test')
   expect(tab.searchParams.get('period')).toBe('2020-01')
+})
+
+it('prompts to set up openings for an entity without opening balances', async () => {
+  setup('/?scope=entity:unopened&from=2025-03&to=2026-02', [])
+  const link = await screen.findByRole('link', { name: 'Set up openings' })
+  const target = new URL(link.getAttribute('href') ?? '', 'https://example.test')
+  expect(target.pathname).toBe('/finance/openings')
+  expect(target.searchParams.get('entity')).toBe('unopened')
+  expect(screen.queryByText(/unexpected error/i)).not.toBeInTheDocument()
+})
+
+it('asks for a business entity when a wider scope is missing openings', async () => {
+  setup('/?scope=brand:unopened&from=2025-03&to=2026-02', [])
+  expect(await screen.findByText('Select a business entity to set up openings.')).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Set up openings' })).not.toBeInTheDocument()
+})
+
+it('keeps the error with Retry for other failures', async () => {
+  setup('/?scope=entity:broken&from=2025-03&to=2026-02', [])
+  expect(await screen.findByText('Report unavailable')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument()
 })

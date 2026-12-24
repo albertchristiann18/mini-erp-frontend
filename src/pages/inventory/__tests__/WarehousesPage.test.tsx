@@ -124,3 +124,85 @@ it('keeps edits open after a failed save and applies the corrected values to the
   expect(requests).toHaveLength(2)
   expect(requests[1]).toMatchObject({ name: 'Returns', is_active: false })
 })
+
+it.each([true, false])('fills the edit form and keeps untouched values when active is %s', async (isActive) => {
+  const user = userEvent.setup()
+  let body: unknown
+  server.use(
+    http.get(endpoint, () =>
+      HttpResponse.json({ count: 1, results: [{ ...main, is_active: isActive }], next: null, previous: null }),
+    ),
+    http.patch(`${endpoint}warehouse-1/`, async ({ request }) => {
+      body = await request.json()
+      return HttpResponse.json(main)
+    }),
+  )
+  renderPage()
+
+  await user.click(within(await screen.findByRole('row', { name: /Main Warehouse/ })).getByRole('button'))
+  const form = within(screen.getByRole('dialog', { name: 'Edit Warehouse' }))
+  expect(form.getByPlaceholderText('Warehouse name')).toHaveValue('Main Warehouse')
+  const address = form.getByPlaceholderText('Warehouse address')
+  expect(address).toHaveValue('101 Main St')
+  expect(form.getByRole('checkbox', { name: 'Active' })).toHaveProperty('checked', isActive)
+
+  await user.clear(address)
+  await user.type(address, '9 Dock Rd')
+  await user.click(form.getByRole('button', { name: 'Update' }))
+
+  await waitFor(() => expect(body).toEqual({ name: 'Main Warehouse', address: '9 Dock Rd', is_active: isActive }))
+})
+
+it('shows the chosen warehouse on each opening and a blank form for a new one', async () => {
+  const user = userEvent.setup()
+  const annex = { id: 'warehouse-2', name: 'Annex', address: '2 Side St', is_active: false }
+  server.use(http.get(endpoint, () =>
+    HttpResponse.json({ count: 2, results: [main, annex], next: null, previous: null }),
+  ))
+  renderPage()
+  const edit = async (name: RegExp) =>
+    user.click(within(await screen.findByRole('row', { name })).getByRole('button'))
+  const cancel = () => user.click(screen.getByRole('button', { name: 'Cancel' }))
+
+  await edit(/Main Warehouse/)
+  await cancel()
+  await edit(/Annex/)
+  expect(screen.getByPlaceholderText('Warehouse name')).toHaveValue('Annex')
+  expect(screen.getByPlaceholderText('Warehouse address')).toHaveValue('2 Side St')
+  expect(screen.getByRole('checkbox', { name: 'Active' })).not.toBeChecked()
+  await cancel()
+
+  await user.click(screen.getByRole('button', { name: 'New Warehouse' }))
+  expect(screen.getByPlaceholderText('Warehouse name')).toHaveValue('')
+  expect(screen.getByPlaceholderText('Warehouse address')).toHaveValue('')
+  expect(screen.getByRole('checkbox', { name: 'Active' })).toBeChecked()
+})
+
+it('says when there are no warehouses', async () => {
+  server.use(http.get(endpoint, () =>
+    HttpResponse.json({ count: 0, results: [], next: null, previous: null }),
+  ))
+  renderPage()
+
+  expect(await screen.findByRole('cell', { name: 'No warehouses found' })).toBeInTheDocument()
+})
+
+it('saves a warehouse that has no address on record', async () => {
+  const user = userEvent.setup()
+  let body: unknown
+  server.use(
+    http.get(endpoint, () =>
+      HttpResponse.json({ count: 1, results: [{ ...main, address: null }], next: null, previous: null }),
+    ),
+    http.patch(`${endpoint}warehouse-1/`, async ({ request }) => {
+      body = await request.json()
+      return HttpResponse.json(main)
+    }),
+  )
+  renderPage()
+
+  await user.click(within(await screen.findByRole('row', { name: /Main Warehouse/ })).getByRole('button'))
+  await user.click(screen.getByRole('button', { name: 'Update' }))
+
+  await waitFor(() => expect(body).toEqual({ name: 'Main Warehouse', address: '', is_active: true }))
+})

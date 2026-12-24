@@ -6,7 +6,7 @@ import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
 import { Pagination } from '../../components/Pagination'
 import { WarehouseFormModal } from './WarehouseFormModal'
-import { Loading } from '../../components/ui/queryPrimitives'
+import { Empty, Loading } from '../../components/ui/queryPrimitives'
 import { Plus, Pencil } from 'lucide-react'
 import type { Warehouse } from '../../types/inventory'
 
@@ -40,7 +40,9 @@ export default function WarehousesPage() {
           </TableHeader>
           <TableBody>
             {isLoading ? (
-              <TableRow><TableCell colSpan={4}><Loading /></TableCell></TableRow>
+              <TableRow><TableCell colSpan={user?.is_staff ? 4 : 3}><Loading /></TableCell></TableRow>
+            ) : data?.results.length === 0 ? (
+              <TableRow><TableCell colSpan={user?.is_staff ? 4 : 3}><Empty message="No warehouses found" /></TableCell></TableRow>
             ) : data?.results.map(w => (
               <TableRow key={w.id}>
                 <TableCell className="font-medium">{w.name}</TableCell>

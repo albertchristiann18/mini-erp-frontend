@@ -257,7 +257,7 @@ describe('handleBulkFillPrice', () => {
 })
 
 describe('create mode vs edit mode', () => {
-  it('in create mode: calls createMutation then saveAnyVariants on submit', async () => {
+  it('in create mode without variations: calls createMutation only on submit', async () => {
     const createMutateAsync = vi.fn().mockResolvedValue({ id: 'new-id' })
     const saveAnyMutateAsync = vi.fn().mockResolvedValue({})
     vi.mocked(useParams).mockReturnValue({})
@@ -277,7 +277,7 @@ describe('create mode vs edit mode', () => {
       })
     })
     expect(createMutateAsync).toHaveBeenCalled()
-    expect(saveAnyMutateAsync).toHaveBeenCalled()
+    expect(saveAnyMutateAsync).not.toHaveBeenCalled()
   })
 
   it('in edit mode: calls updateMutation then saveMutation on submit', async () => {

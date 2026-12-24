@@ -38,7 +38,7 @@ export function SalesOrderFormModal({ open, onClose }: Props) {
 
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { items: [{ product_variant_id: '', quantity: 1, selling_price: 0, commission_fee: 0 }] },
+    defaultValues: { warehouse_id: '', items: [{ product_variant_id: '', quantity: 1, selling_price: 0, commission_fee: 0 }] },
   })
   const { register, handleSubmit, reset, setValue, watch, control, formState: { errors, isSubmitting } } = form
 

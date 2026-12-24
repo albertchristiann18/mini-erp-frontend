@@ -255,3 +255,15 @@ it('shows each order platform, with a dash when there is none', () => {
   expect(screen.getByRole('row', { name: /ORD-001/ })).toHaveTextContent('TikTok')
   expect(screen.getByRole('row', { name: /ORD-002/ })).not.toHaveTextContent('Manual')
 })
+
+it('asks for a warehouse when an order is submitted without one', async () => {
+  const user = userEvent.setup()
+  setupOrderForm(vi.fn())
+  await user.click(screen.getByRole('button', { name: 'New Order' }))
+  const order = within(screen.getByRole('dialog', { name: 'New Sales Order' }))
+  expect(order.getAllByRole('combobox')[0]).toHaveTextContent('Select warehouse')
+
+  await user.click(order.getByRole('button', { name: 'Create Order' }))
+
+  expect(await order.findByText('Warehouse is required')).toBeInTheDocument()
+})

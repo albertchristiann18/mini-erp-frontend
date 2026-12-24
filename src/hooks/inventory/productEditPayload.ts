@@ -49,7 +49,7 @@ export function buildCreatePayload(
   dim1Options: string[], dim2Options: string[],
 ): Record<string, unknown> {
   return {
-    name: values.name, category: values.category, description: values.description,
+    name: values.name, category_id: values.category, description: values.description,
     weight: values.weight ?? 0, length: values.length ?? 0,
     width: values.width ?? 0, height: values.height ?? 0,
     specifications: { Merek: brand },

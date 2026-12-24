@@ -8,6 +8,7 @@ import { Textarea } from '../../components/ui/textarea'
 import { Button } from '../../components/ui/button'
 import { useCreateWarehouse, useUpdateWarehouse } from '../../hooks/api/inventory'
 import { toast } from '../../lib/toast'
+import { useResetOnOpen } from '../../lib/formHelpers'
 import type { Warehouse } from '../../types/inventory'
 
 const schema = z.object({
@@ -27,12 +28,12 @@ export function WarehouseFormModal({ open, onClose, warehouse }: Props) {
   const createMutation = useCreateWarehouse()
   const updateMutation = useUpdateWarehouse()
 
-  const { register, handleSubmit, reset, formState: { errors, isSubmitting } } = useForm<FormValues>({
-    resolver: zodResolver(schema),
-    defaultValues: warehouse
-      ? { name: warehouse.name, address: warehouse.address, is_active: warehouse.is_active }
-      : { name: '', address: '', is_active: true },
-  })
+  const values = warehouse
+    ? { name: warehouse.name, address: warehouse.address ?? '', is_active: warehouse.is_active }
+    : { name: '', address: '', is_active: true }
+  const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: values })
+  const { register, handleSubmit, reset, formState: { errors, isSubmitting } } = form
+  useResetOnOpen(form, open, values)
 
   const handleClose = () => { reset(); onClose() }
 
