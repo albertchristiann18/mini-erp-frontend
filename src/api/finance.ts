@@ -4,7 +4,7 @@ import type {
   DashboardKPIs, IncomeStatement, BalanceSheet, CashFlow, ExpenseSummary,
   FinanceCutoff, FinanceScopeOptions, RecapFilters, RecapListing,
   FinanceCashAccount, FinanceOpenings, FinanceOpeningsWrite, FinanceSubcategory, RecapRow, RecapWrite, PnlReportHeader,
-  PnlIncomeStatement, PnlSalesExpenses, FinanceScope, CogsListing, FinancialPosition, FinancePeriodCloseCheck, FinancePeriodCloseWrite,
+  PnlIncomeStatement, PnlSalesExpenses, PnlPerformance, FinanceScope, CogsListing, FinancialPosition, FinancePeriodCloseCheck, FinancePeriodCloseWrite,
 } from '../types/finance'
 import type { PaginatedResponse } from '../types/inventory'
 import type { HeldShopeeOrder, ShopeeIncomeHold, ShopeeUploadResult } from '../types/finance'
@@ -88,6 +88,9 @@ export const getPnlSalesExpenses = (scope: FinanceScope, period: string) =>
 
 export const getFinancialPosition = (scope: FinanceScope, period: string) =>
   http.get<FinancialPosition>('/finance/reports/financial-position/', { params: { scope, period } })
+
+export const getPnlPerformance = (scope: FinanceScope, from: string, to: string) =>
+  http.get<PnlPerformance>('/finance/reports/pnl-performance/', { params: { scope, from, to } })
 
 export const getCogsRegister = (kind: 'sales' | 'endorse', params: Record<string, string>) =>
   http.get<CogsListing>(`/finance/cogs-${kind}/`, { params })
