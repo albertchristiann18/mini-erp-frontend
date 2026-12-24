@@ -186,6 +186,23 @@ export interface PnlReportHeader {
   statuses: RecapPeriodStatus[]
 }
 
+export interface PnlPerformanceMonth {
+  month: string; gross: `${number}` | null; net: `${number}`; cogs: `${number}`
+  exp_interest: `${number}`; pl: `${number}`; pl_pct: `${number}`; growth: `${number}`; retroloaded: boolean
+  entities?: (Omit<PnlPerformanceMonth, 'entities'> & { entity: string })[]
+}
+
+export interface PnlPerformanceRatio {
+  month: string; cogs_sales: `${number}`; cogs_endorse: `${number}`; marketing: `${number}`
+  salary: `${number}`; operational: `${number}`; interest: `${number}`; other_expense: `${number}`
+  entities?: (Omit<PnlPerformanceRatio, 'entities'> & { entity: string })[]
+}
+
+export interface PnlPerformance {
+  scope: FinanceScope; from: string; to: string
+  months: PnlPerformanceMonth[]; ratios: PnlPerformanceRatio[]
+}
+
 export interface FinancialPosition extends PnlReportHeader {
   assets: FinancialPositionLine[]
   liabilities_equity: FinancialPositionLine[]

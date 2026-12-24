@@ -52,10 +52,9 @@ const navItems: NavItem[] = [
   {
     label: 'Finance', icon: <DollarSign className="h-4 w-4" />,
     children: [
-      { label: 'Expenses', to: '/finance/expenses' },
       { label: 'Accounts Payable', to: '/finance/payable' },
       { label: 'Accounts Receivable', to: '/finance/receivable' },
-      { label: 'Reports', to: '/finance/reports' },
+      { label: 'P&L Performance', to: '/finance/reports/pnl-performance' },
       { label: 'Income Statement', to: '/finance/reports/income-statement' },
       { label: 'Financial Position', to: '/finance/reports/financial-position' },
       { label: 'COGS Sales', to: '/finance/cogs-sales' },

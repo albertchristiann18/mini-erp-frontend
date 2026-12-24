@@ -7,6 +7,7 @@ import { jakartaDay } from '../../hooks/finance/financePeriod'
 import type { FinanceScope, FinanceScopeOptions, RecapPeriodStatus } from '../../types/finance'
 import { FinancePeriodCloseDialog } from './FinancePeriodCloseDialog'
 import { FinancePeriodReopenDialog } from './FinancePeriodReopenDialog'
+import { FinanceScopeSelect } from './FinanceScopeSelect'
 
 interface FinanceReportHeaderProps {
   scope: FinanceScope
@@ -32,27 +33,7 @@ export function FinanceReportHeader({
   </Badge>
   return (
     <section aria-label="Report filters" className="sticky -top-6 z-10 flex flex-wrap items-end gap-3 border-b bg-background py-3">
-      <label className="grid gap-1 text-sm font-medium">
-        Scope
-        <select
-          value={scope}
-          onChange={event => { setDialog(undefined); onScopeChange(event.target.value) }}
-          className="h-9 rounded-md border bg-background px-2"
-        >
-          <option value="company">Company</option>
-          {scope !== 'company' && !scopes && <option value={scope}>Selected scope</option>}
-          <optgroup label="Brands">
-            {scopes?.brands.map(brand => (
-              <option key={brand.id} value={`brand:${brand.id}`}>{brand.name}</option>
-            ))}
-          </optgroup>
-          <optgroup label="Business entities">
-            {scopes?.entities.map(entity => (
-              <option key={entity.id} value={`entity:${entity.id}`}>{entity.name}</option>
-            ))}
-          </optgroup>
-        </select>
-      </label>
+      <FinanceScopeSelect scope={scope} scopes={scopes} onChange={value => { setDialog(undefined); onScopeChange(value) }} />
       <label className="grid gap-1 text-sm font-medium">
         Period
         <Input type="month" value={period} onChange={event => { setDialog(undefined); onPeriodChange(event.target.value) }} />

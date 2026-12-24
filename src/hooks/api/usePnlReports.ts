@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { getCogsRegister, getFinancialPosition, getPnlIncomeStatement, getPnlSalesExpenses } from '../../api/finance'
+import { getCogsRegister, getFinancialPosition, getPnlIncomeStatement, getPnlPerformance, getPnlSalesExpenses } from '../../api/finance'
 import { getAllMarketplaceConnections } from '../../api/marketplace'
 import { useAuth } from '../../contexts/AuthContext'
 import type { ApiError } from '../../lib/errors'
@@ -22,6 +22,15 @@ export function useFinancialPosition(scope: FinanceScope, period: string, enable
     queryKey: pnlReportKeys.list({ company, scope, period, report: 'financial-position' }),
     queryFn: () => getFinancialPosition(scope, period),
     enabled: !!company && !!period && enabled, staleTime: 0,
+  })
+}
+
+export function usePnlPerformance(scope: FinanceScope, from: string, to: string, enabled: boolean) {
+  const company = useAuth().user?.company_id
+  return useQuery<Awaited<ReturnType<typeof getPnlPerformance>>, ApiError>({
+    queryKey: pnlReportKeys.list({ company, scope, from, to, report: 'pnl-performance' }),
+    queryFn: () => getPnlPerformance(scope, from, to),
+    enabled: !!company && enabled, staleTime: 0,
   })
 }
 

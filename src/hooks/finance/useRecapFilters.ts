@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useFinanceCutoff, useFinanceScopeOptions } from '../api/useRecap'
 import type { FinanceScope, RecapFilters } from '../../types/finance'
@@ -22,7 +22,10 @@ export function useRecapFilters() {
   const hasPeriod = month.test(periodParam)
   const from = search.get('from')
   const to = search.get('to')
-  const cutoff = useFinanceCutoff(!hasPeriod || !from || !to)
+  const [editedRange, setEditedRange] = useState({ from: false, to: false })
+  const needsFrom = !from && !editedRange.from
+  const needsTo = !to && !editedRange.to
+  const cutoff = useFinanceCutoff(!hasPeriod || needsFrom || needsTo)
   const defaultPeriod = cutoff.data ? currentPeriod(cutoff.data) : ''
   const period = hasPeriod ? periodParam : defaultPeriod
   const page = Number(search.get('page') ?? 1)
@@ -33,11 +36,11 @@ export function useRecapFilters() {
     next.set('scope', scope)
     next.set('period', period)
     if (defaultPeriod) {
-      if (!from) next.set('from', shiftPeriod(defaultPeriod, -11))
-      if (!to) next.set('to', defaultPeriod)
+      if (needsFrom) next.set('from', shiftPeriod(defaultPeriod, -11))
+      if (needsTo) next.set('to', defaultPeriod)
     }
     if (next.toString() !== search.toString()) setSearch(next, { replace: true })
-  }, [defaultPeriod, from, period, ready, scope, search, setSearch, to])
+  }, [defaultPeriod, needsFrom, needsTo, period, ready, scope, search, setSearch])
 
   const filters: RecapFilters = {
     scope,
@@ -68,6 +71,15 @@ export function useRecapFilters() {
     })
   }
 
+  function updateRange(key: 'from' | 'to', value: string) {
+    setEditedRange(current => ({ ...current, [key]: true }))
+    setSearch(current => {
+      const next = new URLSearchParams(current)
+      next.set(key, value)
+      return next
+    })
+  }
+
   const registerReady = ready && (!requestedEntity || scope.startsWith('entity:') || !!scopes.data)
-  return { filters, updateFilter, scopes, cutoff, ready, registerReady }
+  return { filters, updateFilter, updateRange, from, to, needsRangeDefaults: needsFrom || needsTo, scopes, cutoff, ready, registerReady }
 }

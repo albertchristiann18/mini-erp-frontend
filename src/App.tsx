@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AuthProvider } from './contexts/AuthProvider'
 import { ThemeProvider } from './contexts/ThemeProvider'
@@ -29,10 +29,9 @@ const ReplenishmentPage = lazy(() => import('./pages/purchasing/ReplenishmentPag
 const SalesDashboardPage = lazy(() => import('./pages/sales/SalesDashboardPage'))
 const SalesOrdersPage = lazy(() => import('./pages/sales/SalesOrdersPage'))
 const ReturnsPage = lazy(() => import('./pages/sales/ReturnsPage'))
-const ExpensesPage = lazy(() => import('./pages/finance/ExpensesPage'))
 const AccountsPayablePage = lazy(() => import('./pages/finance/AccountsPayablePage'))
 const AccountsReceivablePage = lazy(() => import('./pages/finance/AccountsReceivablePage'))
-const ReportsPage = lazy(() => import('./pages/finance/ReportsPage'))
+const PnlPerformancePage = lazy(() => import('./pages/finance/PnlPerformancePage'))
 const PnlReportsPage = lazy(() => import('./pages/finance/PnlReportsPage'))
 const FinancialPositionPage = lazy(() => import('./pages/finance/FinancialPositionPage'))
 const CogsRegistersPage = lazy(() => import('./pages/finance/CogsRegistersPage'))
@@ -62,11 +61,6 @@ const Loading = () => (
     Loading...
   </div>
 )
-
-function LegacyCashTransactionsRedirect() {
-  const { search } = useLocation()
-  return <Navigate to={{ pathname: '/finance/recap', search }} replace />
-}
 
 export default function App() {
   return (
@@ -112,16 +106,14 @@ export default function App() {
                     <Route path="returns" element={<Suspense fallback={<Loading />}><ReturnsPage /></Suspense>} />
                   </Route>
                   <Route path="finance">
-                    <Route path="expenses" element={<Suspense fallback={<Loading />}><ExpensesPage /></Suspense>} />
                     <Route path="payable" element={<Suspense fallback={<Loading />}><AccountsPayablePage /></Suspense>} />
                     <Route path="receivable" element={<Suspense fallback={<Loading />}><AccountsReceivablePage /></Suspense>} />
-                    <Route path="reports" element={<Suspense fallback={<Loading />}><ReportsPage /></Suspense>} />
+                    <Route path="reports/pnl-performance" element={<Suspense fallback={<Loading />}><PnlPerformancePage /></Suspense>} />
                     <Route path="reports/income-statement" element={<Suspense fallback={<Loading />}><PnlReportsPage section="income-statement" /></Suspense>} />
                     <Route path="reports/financial-position" element={<Suspense fallback={<Loading />}><FinancialPositionPage /></Suspense>} />
                     <Route path="reports/sales-expenses" element={<Suspense fallback={<Loading />}><PnlReportsPage section="sales-expenses" /></Suspense>} />
                     <Route path="cogs-sales" element={<Suspense fallback={<Loading />}><CogsRegistersPage kind="sales" /></Suspense>} />
                     <Route path="cogs-endorse" element={<Suspense fallback={<Loading />}><CogsRegistersPage kind="endorse" /></Suspense>} />
-                    <Route path="cash-transactions" element={<LegacyCashTransactionsRedirect />} />
                     <Route path="recap" element={<Suspense fallback={<Loading />}><RecapPage /></Suspense>} />
                     <Route path="shopee-uploads" element={<Suspense fallback={<Loading />}><ShopeeUploadsPage /></Suspense>} />
                     <Route path="shopee-uploads/fix" element={<Suspense fallback={<Loading />}><ShopeeUploadFixPage /></Suspense>} />
