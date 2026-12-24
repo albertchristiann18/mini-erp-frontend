@@ -178,6 +178,22 @@ it('preserves a rejected connection name and connects the selected platform afte
   expect(toast.success).toHaveBeenCalledWith('Marketplace connected')
 })
 
+it('connects a Manual channel', async () => {
+  const user = userEvent.setup()
+  setupConnectionHooks([])
+  const mutateAsync = vi.fn().mockResolvedValue({})
+  vi.mocked(useCreateMarketplaceConnection).mockReturnValue(idleMutation({ mutateAsync }))
+  renderPage()
+
+  await user.click(screen.getByRole('button', { name: 'Connect Marketplace' }))
+  await user.click(screen.getByRole('button', { name: 'Manual' }))
+  await user.type(screen.getByRole('textbox'), 'Shop Counter')
+  await chooseEntity(user, 'North Seller')
+  await user.click(screen.getByRole('button', { name: 'Connect' }))
+
+  expect(mutateAsync).toHaveBeenCalledWith({ platform: 'MANUAL', display_name: 'Shop Counter', business_entity_id: 'e1' })
+})
+
 it('leaves the current connection active when a status change is rejected', async () => {
   const user = userEvent.setup()
   setupConnectionHooks(mockConnections)

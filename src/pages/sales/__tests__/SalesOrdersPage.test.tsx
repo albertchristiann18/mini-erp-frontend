@@ -32,6 +32,7 @@ import { useSalesOrders, useConfirmSalesOrder, useCancelSalesOrder, useCreateSal
 const mockOrders = [salesOrderFixture]
 
 beforeEach(() => {
+  vi.useRealTimers()
   vi.mocked(useAuth).mockReset()
   vi.mocked(useWarehouses).mockReset()
   vi.mocked(useProductVariants).mockReset()
@@ -141,11 +142,7 @@ it('returns to the first page when filtering orders by status', async () => {
   expect(vi.mocked(useSalesOrders)).toHaveBeenLastCalledWith('PENDING', 1)
 })
 
-it('keeps order details after a rejected submission and creates the order on retry', async () => {
-  const user = userEvent.setup()
-  const create = vi.fn<ReturnType<typeof useCreateSalesOrder>['mutateAsync']>()
-    .mockRejectedValueOnce({ status: 503, message: 'Order service unavailable' })
-    .mockResolvedValueOnce({ ...salesOrderFixture, status: 'PENDING', id: 'o2', order_number: 'ORD-002' })
+function setupOrderForm(create: ReturnType<typeof useCreateSalesOrder>['mutateAsync']) {
   vi.mocked(useAuth).mockReturnValue(authSession(true))
   vi.mocked(useWarehouses).mockReturnValue(querySuccess({
     results: [{ id: 'w1', name: 'Main Warehouse', company: 'co1', address: '', is_active: true, cdate: '', udate: '' }],
@@ -163,20 +160,15 @@ it('keeps order details after a rejected submission and creates the order on ret
   vi.mocked(useCreateSalesOrder).mockReturnValue(idleMutation({ mutateAsync: create }))
   vi.mocked(useSalesOrders).mockReturnValue(querySuccess({ results: [], count: 0, next: null, previous: null }))
   renderPage()
+}
 
+async function fillOrder(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'New Order' }))
   const dialog = screen.getByRole('dialog', { name: 'New Sales Order' })
   const order = within(dialog)
-  const submit = order.getByRole('button', { name: 'Create Order' })
-  await user.click(submit)
-  expect(await order.findByText('Variant required')).toBeInTheDocument()
-  expect(create).not.toHaveBeenCalled()
-
-  const [warehouse, channel, variant] = order.getAllByRole('combobox')
+  const [warehouse, variant] = order.getAllByRole('combobox')
   await user.click(warehouse)
   await user.click(screen.getByRole('option', { name: 'Main Warehouse' }))
-  await user.click(channel)
-  await user.click(screen.getByRole('option', { name: 'SHOPEE' }))
   await user.click(variant)
   await user.click(screen.getByRole('option', { name: 'Blue Shirt (SHIRT-B)' }))
   const [quantity, price, fee] = order.getAllByRole('spinbutton')
@@ -186,6 +178,26 @@ it('keeps order details after a rejected submission and creates the order on ret
   await user.type(price, '75000')
   await user.clear(fee)
   await user.type(fee, '2500')
+  return { dialog, order, quantity, submit: order.getByRole('button', { name: 'Create Order' }) }
+}
+
+it('keeps order details after a rejected submission and creates the order on retry', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-03-01T02:30:00.000Z'))
+  const user = userEvent.setup()
+  const create = vi.fn<ReturnType<typeof useCreateSalesOrder>['mutateAsync']>()
+    .mockRejectedValueOnce({ status: 503, message: 'Order service unavailable' })
+    .mockResolvedValueOnce({ ...salesOrderFixture, status: 'PENDING', id: 'o2', order_number: 'ORD-002' })
+  setupOrderForm(create)
+
+  await user.click(screen.getByRole('button', { name: 'New Order' }))
+  await user.click(screen.getByRole('button', { name: 'Create Order' }))
+  expect(await screen.findByText('Variant required')).toBeInTheDocument()
+  expect(create).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Cancel' }))
+
+  const { dialog, order, quantity, submit } = await fillOrder(user)
+  expect(order.queryByText('Channel')).not.toBeInTheDocument()
   await user.click(order.getByRole('button', { name: 'Add Item' }))
   expect(order.getAllByRole('spinbutton')).toHaveLength(6)
   const removeButtons = order.getAllByRole('button', { name: '' })
@@ -193,15 +205,40 @@ it('keeps order details after a rejected submission and creates the order on ret
   expect(order.getAllByRole('spinbutton')).toHaveLength(3)
 
   await user.click(submit)
-  expect(toast.error).toHaveBeenCalledWith('Failed to create sales order')
+  expect(toast.error).toHaveBeenCalledWith('Order service unavailable')
   expect(quantity).toHaveValue(2)
   await user.click(submit)
   expect(create).toHaveBeenLastCalledWith({
-    warehouse: 'w1', channel: 'SHOPEE',
-    items: [{ product_variant: 'v1', quantity: 2, selling_price: 75000, marketplace_fee: 2500 }],
+    warehouse_id: 'w1', order_date: '2026-03-01T02:30:00.000Z',
+    items: [{ product_variant_id: 'v1', quantity: 2, selling_price: 75000, commission_fee: 2500 }],
   })
   await waitFor(() => expect(dialog).not.toBeInTheDocument())
   expect(toast.success).toHaveBeenCalledWith('Sales order created')
+})
+
+it.each([
+  ['sales_channel_id', 'Each entity needs one unambiguous active manual channel.'],
+  ['items', 'Invalid product variant or business entity.'],
+])('toasts the server message for a %s rejection, which has no field on the form', async (field, message) => {
+  const user = userEvent.setup()
+  setupOrderForm(vi.fn().mockRejectedValue({ status: 400, message: 'Validation failed.', fieldErrors: { [field]: message } }))
+  const { submit } = await fillOrder(user)
+
+  await user.click(submit)
+
+  expect(toast.error).toHaveBeenCalledWith(message)
+})
+
+it('shows a warehouse rejection on the warehouse field', async () => {
+  const user = userEvent.setup()
+  vi.mocked(toast.error).mockClear()
+  setupOrderForm(vi.fn().mockRejectedValue({ status: 400, message: 'Validation failed.', fieldErrors: { warehouse_id: 'Invalid warehouse.' } }))
+  const { order, submit } = await fillOrder(user)
+
+  await user.click(submit)
+
+  expect(await order.findByText('Invalid warehouse.')).toBeInTheDocument()
+  expect(toast.error).not.toHaveBeenCalled()
 })
 
 it('shows each order platform, with a dash when there is none', () => {

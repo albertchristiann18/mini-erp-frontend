@@ -48,6 +48,15 @@ export interface SalesOrder {
   udate: string
 }
 
+export interface SalesOrderCreatePayload {
+  warehouse_id: string
+  order_date: string
+  items: { product_variant_id: string; quantity: number; selling_price: number; commission_fee: number }[]
+}
+
+/** One order, or one per business entity when the products belong to several. */
+export type SalesOrderCreateResult = SalesOrder | { orders: SalesOrder[] }
+
 export interface SalesReturnItem {
   id: string
   product_variant: string

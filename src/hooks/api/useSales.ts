@@ -4,7 +4,7 @@ import {
   createSalesOrder, confirmSalesOrder, cancelSalesOrder,
   getReturns,
 } from '../../api/sales'
-import type { SOStatus } from '../../types/sales'
+import type { SalesOrderCreatePayload, SOStatus } from '../../types/sales'
 import { salesOrderKeys, salesReturnKeys } from '../../lib/salesKeys'
 
 // staleTime tiers — sales orders and returns are transactional/volatile
@@ -28,7 +28,7 @@ export const useSalesOrder = (id: string) =>
 export const useCreateSalesOrder = () => {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (data: unknown) => createSalesOrder(data),
+    mutationFn: (data: SalesOrderCreatePayload) => createSalesOrder(data),
     onSuccess: () => qc.invalidateQueries({ queryKey: salesOrderKeys.lists() }),
   })
 }

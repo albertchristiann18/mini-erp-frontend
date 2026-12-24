@@ -20,7 +20,7 @@ const mockAPData = {
   results: [
     {
       id: 'ap1',
-      purchase_order_number: 'PO-001',
+      po_number: 'PO-001',
       supplier_name: 'Supplier A',
       status: 'UNPAID' as const,
       total_amount: 1000000,
@@ -57,6 +57,16 @@ describe('AccountsPayablePage', () => {
     renderPage()
     expect(screen.getByText('PO-001')).toBeInTheDocument()
     expect(screen.getByText('Supplier A')).toBeInTheDocument()
+  })
+
+  it('shows a dash for a bill whose purchase order has no supplier', () => {
+    vi.mocked(useAuth).mockReturnValue({ user: { is_staff: true } } as never)
+    vi.mocked(useAccountsPayable).mockReturnValue(
+      ({ data: { ...mockAPData, results: [{ ...mockAPData.results[0], supplier_name: null }] }, isLoading: false, isError: false, error: null, refetch: vi.fn() }) as never,
+    )
+    vi.mocked(useRecordPayment).mockReturnValue(mockMutation)
+    renderPage()
+    expect(screen.getByRole('cell', { name: '—' })).toBeInTheDocument()
   })
 
   it('shows loading indicator while fetching', () => {

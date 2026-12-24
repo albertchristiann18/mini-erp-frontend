@@ -13,6 +13,13 @@ export interface ApiError {
   code?: string
 }
 
+// Nested serializer errors (e.g. one list row) arrive as objects; passed rows are {}.
+function firstMessage(value: unknown): string | undefined {
+  if (typeof value === 'string') return value || undefined
+  if (!value || typeof value !== 'object') return undefined
+  return Object.values(value).map(firstMessage).find(Boolean)
+}
+
 /**
  * Normalizes an Axios error (or any thrown value) into a consistent ApiError.
  *
@@ -68,11 +75,10 @@ export function normalizeError(error: unknown): ApiError {
   const fieldErrors: Record<string, string> = {}
   let hasFieldErrors = false
   for (const [key, val] of Object.entries(body)) {
-    if (Array.isArray(val) && val.length > 0) {
-      fieldErrors[key] = String(val[0])
-      hasFieldErrors = true
-    } else if (key !== 'code' && typeof val === 'string' && val) {
-      fieldErrors[key] = val
+    if (key === 'code' && typeof val === 'string') continue
+    const message = firstMessage(val)
+    if (message) {
+      fieldErrors[key] = message
       hasFieldErrors = true
     }
   }

@@ -1,5 +1,5 @@
 import { http } from '../lib/http'
-import type { SalesOrder, SalesReturn } from '../types/sales'
+import type { SalesOrder, SalesOrderCreatePayload, SalesOrderCreateResult, SalesReturn } from '../types/sales'
 import type { PaginatedResponse } from '../types/inventory'
 
 export const getSalesOrders = (params?: Record<string, string | number>): Promise<PaginatedResponse<SalesOrder>> =>
@@ -8,8 +8,8 @@ export const getSalesOrders = (params?: Record<string, string | number>): Promis
 export const getSalesOrder = (id: string): Promise<SalesOrder> =>
   http.get<SalesOrder>(`/sales-orders/${id}/`)
 
-export const createSalesOrder = (data: unknown): Promise<SalesOrder> =>
-  http.post<SalesOrder>('/sales-orders/', data)
+export const createSalesOrder = (data: SalesOrderCreatePayload): Promise<SalesOrderCreateResult> =>
+  http.post<SalesOrderCreateResult>('/sales-orders/', data)
 
 export const updateSalesOrder = (id: string, data: unknown): Promise<SalesOrder> =>
   http.patch<SalesOrder>(`/sales-orders/${id}/`, data)

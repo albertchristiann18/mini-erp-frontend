@@ -48,8 +48,8 @@ export default function AccountsPayablePage() {
     }
     return data.results.map(ap => (
       <TableRow key={ap.id}>
-        <TableCell className="font-mono text-xs">{ap.purchase_order_number}</TableCell>
-        <TableCell>{ap.supplier_name}</TableCell>
+        <TableCell className="font-mono text-xs">{ap.po_number}</TableCell>
+        <TableCell>{ap.supplier_name ?? '—'}</TableCell>
         <TableCell><Badge variant={statusVariant[ap.status]}>{ap.status}</Badge></TableCell>
         <TableCell className="text-right">{formatIDR(ap.total_amount)}</TableCell>
         <TableCell className="text-right">{formatIDR(ap.paid_amount)}</TableCell>

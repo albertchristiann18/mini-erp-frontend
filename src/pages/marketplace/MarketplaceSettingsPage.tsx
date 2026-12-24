@@ -27,7 +27,7 @@ import { Pencil, Trash2 } from 'lucide-react'
 import { serverMessage, type ApiError } from '../../lib/errors'
 
 const createSchema = z.object({
-  platform: z.enum(['SHOPEE', 'TIKTOK']),
+  platform: z.enum(['SHOPEE', 'TIKTOK', 'MANUAL']),
   display_name: z.string().min(1, 'Display name is required'),
   business_entity_id: z.string().min(1, 'Business entity is required'),
 })
@@ -184,8 +184,8 @@ export default function MarketplaceSettingsPage() {
             {!editId && (
               <div>
                 <label className="mb-2 block text-sm font-medium text-foreground">Platform</label>
-                <div className="grid grid-cols-2 gap-3">
-                  {(['SHOPEE', 'TIKTOK'] as MarketplacePlatform[]).map(platform => (
+                <div className="grid grid-cols-3 gap-3">
+                  {(['SHOPEE', 'TIKTOK', 'MANUAL'] as MarketplacePlatform[]).map(platform => (
                     <button
                       key={platform}
                       type="button"
@@ -205,7 +205,7 @@ export default function MarketplaceSettingsPage() {
                           platform === 'SHOPEE' ? 'text-orange-600' : 'text-gray-900 dark:text-gray-200'
                         )}
                       >
-                        {platform === 'SHOPEE' ? 'Shopee' : 'TikTok'}
+                        {channelName(platform)}
                       </span>
                     </button>
                   ))}
