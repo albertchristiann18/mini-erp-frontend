@@ -203,3 +203,18 @@ it('keeps order details after a rejected submission and creates the order on ret
   await waitFor(() => expect(dialog).not.toBeInTheDocument())
   expect(toast.success).toHaveBeenCalledWith('Sales order created')
 })
+
+it('shows each order platform, with a dash when there is none', () => {
+  vi.mocked(useAuth).mockReturnValue({ user: null } as never)
+  vi.mocked(useSalesOrders).mockReturnValue(querySuccess({
+    results: [
+      { ...salesOrderFixture, platform: 'TIKTOK' },
+      { ...salesOrderFixture, id: 'o2', order_number: 'ORD-002', platform: null },
+    ],
+    count: 2, next: null, previous: null,
+  }))
+  renderPage()
+
+  expect(screen.getByRole('row', { name: /ORD-001/ })).toHaveTextContent('TikTok')
+  expect(screen.getByRole('row', { name: /ORD-002/ })).not.toHaveTextContent('Manual')
+})

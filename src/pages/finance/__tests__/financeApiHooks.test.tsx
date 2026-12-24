@@ -4,9 +4,8 @@ import type { PropsWithChildren } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { AuthContext } from '../../../contexts/AuthContext'
 import {
-  useAccountsPayable, useAccountsReceivable, useBalanceSheet, useCashFlow,
-  useCreateExpense, useDashboardKPIs,
-  useDeleteExpense, useExpenseCategories, useExpenses, useIncomeStatement, useRecordPayment,
+  useAccountsPayable, useAccountsReceivable, useCreateExpense,
+  useDeleteExpense, useExpenseCategories, useExpenses, useRecordPayment,
   useSettleReceivable, useUpdateExpense,
 } from '../../../hooks/api/useFinance'
 import { apiBaseUrl, createQueryWrapper, registerApiServer } from '../../../test/apiHookTestUtils'
@@ -32,46 +31,9 @@ function createFinanceWrapper() {
   }
 }
 
-const startDate = '2026-02-01'
 const endDate = '2026-02-28'
 
 describe('finance API hooks', () => {
-  it.each([
-    { path: '/reports/dashboard/', useReport: useDashboardKPIs, response: { total_revenue: 12000 } },
-    { path: '/reports/income-statement/', useReport: useIncomeStatement, response: { net_profit: 3000 } },
-    { path: '/reports/cash-flow/', useReport: useCashFlow, response: { net_cash_flow: -1500 } },
-  ])('loads the active company and selected date range for $path', async ({ path, useReport, response }) => {
-    let params: URLSearchParams | undefined
-    server.use(http.get(`${apiBaseUrl}${path}`, ({ request }) => {
-      params = new URL(request.url).searchParams
-      return HttpResponse.json(response)
-    }))
-
-    const { result, rerender } = renderHook(({ end }: { end: string }) => useReport(startDate, end), {
-      initialProps: { end: '' }, wrapper: createFinanceWrapper(),
-    })
-    expect(result.current.fetchStatus).toBe('idle')
-
-    rerender({ end: endDate })
-    await waitFor(() => expect(result.current.data).toEqual(response))
-    expect(params?.get('company_id')).toBe('company-finance')
-    expect(params?.get('start_date')).toBe(startDate)
-    expect(params?.get('end_date')).toBe(endDate)
-  })
-
-  it('requests a balance sheet as of the chosen date and exposes a report failure', async () => {
-    let params: URLSearchParams | undefined
-    server.use(http.get(`${apiBaseUrl}/reports/balance-sheet/`, ({ request }) => {
-      params = new URL(request.url).searchParams
-      return HttpResponse.json({ detail: 'Balance sheet unavailable.' }, { status: 503 })
-    }))
-
-    const { result } = renderHook(() => useBalanceSheet(endDate), { wrapper: createFinanceWrapper() })
-    await waitFor(() => expect(result.current.error).toEqual({ status: 503, message: 'Balance sheet unavailable.' }))
-    expect(params?.get('company_id')).toBe('company-finance')
-    expect(params?.get('as_of_date')).toBe(endDate)
-  })
-
   it('reloads the current expense filters after recording an expense', async () => {
     const expense = { id: 'expense-1', amount: 350, description: 'Packaging', category: 'category-1' }
     let expenses: typeof expense[] = []

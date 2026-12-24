@@ -6,7 +6,7 @@
  */
 import { z } from 'zod'
 import type { UseFormReturn } from 'react-hook-form'
-import type { Product, VariantDimension, ProductPhoto, DimensionImage, Category, ProductSupplier, Supplier, ProductBusinessEntity, BusinessEntity, PaginatedResponse } from '../../types/inventory'
+import type { Product, VariantDimension, ProductPhoto, DimensionImage, Category, ProductSupplier, Supplier, PaginatedResponse } from '../../types/inventory'
 import type { ApiError } from '../../lib/errors'
 import type { VariantRow } from './types'
 
@@ -33,22 +33,6 @@ export interface SupplierMutationResult {
 
 export interface DeleteSupplierMutationResult {
   mutate: (id: string) => void
-  isPending: boolean
-}
-
-export interface AttachBEMutationResult {
-  mutate: (id: string, options?: {
-    onSuccess?: () => void
-    onError?: (err: unknown) => void
-  }) => void
-  isPending: boolean
-}
-
-export interface DetachBEMutationResult {
-  mutate: (id: string, options?: {
-    onSuccess?: () => void
-    onError?: () => void
-  }) => void
   isPending: boolean
 }
 
@@ -110,17 +94,6 @@ export interface UseProductEditResult {
   setShowAttachSupplierModal: (v: boolean) => void
   createProductSupplierMutation: SupplierMutationResult
   deleteProductSupplierMutation: DeleteSupplierMutationResult
-
-  // business entities
-  assignments: ProductBusinessEntity[]
-  availableBEs: BusinessEntity[]
-  attachedMarketplaceIds: Set<string>
-  showAttachBEModal: boolean
-  attachingBEId: string
-  setShowAttachBEModal: (v: boolean) => void
-  setAttachingBEId: (v: string) => void
-  attachBEMutation: AttachBEMutationResult
-  detachBEMutation: DetachBEMutationResult
 
   // handlers
   handleAddProductSupplier: () => Promise<void>

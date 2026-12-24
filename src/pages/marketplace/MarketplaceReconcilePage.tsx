@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useWarehouses, useCompanyMarketplaces } from '../../hooks/api/inventory'
+import { useWarehouses } from '../../hooks/api/inventory'
+import { usePnlChannels } from '../../hooks/api/usePnlReports'
+import { channelName } from '../../hooks/finance/financePeriod'
+import { ErrorState } from '../../components/ui/queryPrimitives'
 import { useMarketplaceReconcileStock } from '../../hooks/api/useMarketplace'
 import type { ReconcileResult } from '../../hooks/api/useMarketplace'
 import type { ApiError } from '../../lib/errors'
@@ -12,13 +15,13 @@ import { ArrowLeft, ChevronDown, ChevronRight } from 'lucide-react'
 export default function MarketplaceReconcilePage() {
   const navigate = useNavigate()
   const { data: warehousesData } = useWarehouses()
-  const { data: marketplacesData } = useCompanyMarketplaces()
+  const channels = usePnlChannels(true)
   const reconcileMutation = useMarketplaceReconcileStock()
 
   const [step, setStep] = useState<'upload' | 'preview' | 'result'>('upload')
   const [file, setFile] = useState<File | null>(null)
   const [warehouseId, setWarehouseId] = useState('')
-  const [marketplaceId, setMarketplaceId] = useState('')
+  const [channelId, setChannelId] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [previewData, setPreviewData] = useState<ReconcileResult | null>(null)
   const [resultData, setResultData] = useState<ReconcileResult | null>(null)
@@ -29,7 +32,7 @@ export default function MarketplaceReconcilePage() {
     const fd = new FormData()
     fd.append('file', file)
     fd.append('warehouse_id', warehouseId)
-    if (marketplaceId) fd.append('marketplace_id', marketplaceId)
+    if (channelId) fd.append('channel', channelId)
     fd.append('dry_run', 'true')
     setIsLoading(true)
     try {
@@ -48,7 +51,7 @@ export default function MarketplaceReconcilePage() {
     const fd = new FormData()
     fd.append('file', file)
     fd.append('warehouse_id', warehouseId)
-    if (marketplaceId) fd.append('marketplace_id', marketplaceId)
+    if (channelId) fd.append('channel', channelId)
     fd.append('dry_run', 'false')
     setIsLoading(true)
     try {
@@ -66,14 +69,13 @@ export default function MarketplaceReconcilePage() {
     setStep('upload')
     setFile(null)
     setWarehouseId('')
-    setMarketplaceId('')
+    setChannelId('')
     setPreviewData(null)
     setResultData(null)
     setNotFoundOpen(false)
   }
 
   const warehouses = warehousesData?.results ?? []
-  const marketplaces = marketplacesData?.results ?? []
 
   return (
     <div className="space-y-6 max-w-3xl">
@@ -87,17 +89,28 @@ export default function MarketplaceReconcilePage() {
       {step === 'upload' && (
         <div className="rounded-lg border bg-card p-6 space-y-4">
           <div className="space-y-2">
-            <label className="text-sm font-medium text-foreground">Marketplace (optional)</label>
-            <Select value={marketplaceId} onValueChange={setMarketplaceId}>
-              <SelectTrigger>
-                <SelectValue placeholder="Select marketplace..." />
-              </SelectTrigger>
-              <SelectContent>
-                {marketplaces.map(m => (
-                  <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <label className="text-sm font-medium text-foreground">Sales channel (optional)</label>
+            {!channels.data ? (
+              channels.isError ? (
+                <div className="flex items-center gap-2 text-sm text-destructive">
+                  <ErrorState compact error={channels.error} onRetry={channels.refetch} />
+                  Could not load sales channels
+                </div>
+              ) : <p className="text-sm text-muted-foreground">Loading sales channels...</p>
+            ) : channels.data.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No sales channels.</p>
+            ) : (
+              <Select value={channelId} onValueChange={setChannelId}>
+                <SelectTrigger aria-label="Sales channel">
+                  <SelectValue placeholder="Select sales channel..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {channels.data.map(c => (
+                    <SelectItem key={c.id} value={c.id}>{c.display_name || channelName(c.platform)}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
           </div>
 
           <div className="space-y-2">

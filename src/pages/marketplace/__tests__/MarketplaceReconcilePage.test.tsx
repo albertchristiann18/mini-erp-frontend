@@ -5,30 +5,32 @@ import { MemoryRouter } from 'react-router-dom'
 import { vi, it, expect } from 'vitest'
 import { toast } from '../../../lib/toast'
 import type { ReconcileResult } from '../../../hooks/api/useMarketplace'
-import { idleMutation, querySuccess } from '../../../test/queryHookFixtures'
+import { idleMutation, queryError, queryPending, querySuccess } from '../../../test/queryHookFixtures'
 import MarketplaceReconcilePage from '../MarketplaceReconcilePage'
 
 vi.mock('../../../lib/toast', () => ({ toast: { error: vi.fn() } }))
 
 vi.mock('../../../hooks/api/inventory', () => ({
   useWarehouses: vi.fn(),
-  useCompanyMarketplaces: vi.fn(),
+}))
+
+vi.mock('../../../hooks/api/usePnlReports', () => ({
+  usePnlChannels: vi.fn(),
 }))
 
 vi.mock('../../../hooks/api/useMarketplace', () => ({
   useMarketplaceReconcileStock: vi.fn(),
 }))
 
-import { useWarehouses, useCompanyMarketplaces } from '../../../hooks/api/inventory'
+import { useWarehouses } from '../../../hooks/api/inventory'
+import { usePnlChannels } from '../../../hooks/api/usePnlReports'
 import { useMarketplaceReconcileStock } from '../../../hooks/api/useMarketplace'
 
-const mockMarketplaces = {
-  results: [
-    { id: 'm1', name: 'Shopee', company_id: 'c1', is_active: true, cdate: '', udate: '' },
-    { id: 'm2', name: 'TikTok', company_id: 'c1', is_active: true, cdate: '', udate: '' },
-  ],
-  count: 2, next: null, previous: null,
-}
+const channelDefaults = { company: 'c1', is_active: true, shopee_seller_username: '', shopee_shop_id: null, tiktok_shop_id: null, cdate: '', udate: '' }
+const mockChannels = [
+  { ...channelDefaults, id: 'm1', platform: 'SHOPEE', display_name: 'North Shop' },
+  { ...channelDefaults, id: 'm2', platform: 'TIKTOK', display_name: '' },
+]
 
 const mockWarehouses = {
   results: [
@@ -94,13 +96,13 @@ function goToPreview() {
   attachFile()
 }
 
-it('renders step 1 with marketplace select, warehouse select, file input, preview button', () => {
+it('renders step 1 with channel select, warehouse select, file input, preview button', () => {
   vi.mocked(useWarehouses).mockReturnValue(hookResult(mockWarehouses))
-  vi.mocked(useCompanyMarketplaces).mockReturnValue(hookResult(mockMarketplaces))
+  vi.mocked(usePnlChannels).mockReturnValue(hookResult(mockChannels))
   vi.mocked(useMarketplaceReconcileStock).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
   renderPage()
 
-  expect(screen.getByText('Marketplace (optional)')).toBeInTheDocument()
+  expect(screen.getByText('Sales channel (optional)')).toBeInTheDocument()
   expect(screen.getByText('Warehouse')).toBeInTheDocument()
   expect(screen.getByText('Export File (.xlsx)')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: /preview changes/i })).toBeInTheDocument()
@@ -108,7 +110,7 @@ it('renders step 1 with marketplace select, warehouse select, file input, previe
 
 it('preview button disabled when no file or no warehouse selected', () => {
   vi.mocked(useWarehouses).mockReturnValue(hookResult(mockWarehouses))
-  vi.mocked(useCompanyMarketplaces).mockReturnValue(hookResult(mockMarketplaces))
+  vi.mocked(usePnlChannels).mockReturnValue(hookResult(mockChannels))
   vi.mocked(useMarketplaceReconcileStock).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
   renderPage()
 
@@ -118,7 +120,7 @@ it('preview button disabled when no file or no warehouse selected', () => {
 
 it('after preview shows step 2 with reconciled count', async () => {
   vi.mocked(useWarehouses).mockReturnValue(hookResult(mockWarehouses))
-  vi.mocked(useCompanyMarketplaces).mockReturnValue(hookResult(mockMarketplaces))
+  vi.mocked(usePnlChannels).mockReturnValue(hookResult(mockChannels))
   vi.mocked(useMarketplaceReconcileStock).mockReturnValue({ mutateAsync: vi.fn().mockResolvedValue(mockPreviewResult), isPending: false } as never)
   renderPage()
 
@@ -132,7 +134,7 @@ it('after preview shows step 2 with reconciled count', async () => {
 
 it('Back from preview returns to step 1', async () => {
   vi.mocked(useWarehouses).mockReturnValue(hookResult(mockWarehouses))
-  vi.mocked(useCompanyMarketplaces).mockReturnValue(hookResult(mockMarketplaces))
+  vi.mocked(usePnlChannels).mockReturnValue(hookResult(mockChannels))
   vi.mocked(useMarketplaceReconcileStock).mockReturnValue({ mutateAsync: vi.fn().mockResolvedValue(mockPreviewResult), isPending: false } as never)
   renderPage()
 
@@ -152,7 +154,7 @@ it('Confirm & Apply submits with dry_run=false and moves to step 3', async () =>
     .mockResolvedValueOnce(mockPreviewResult)
     .mockResolvedValueOnce(mockConfirmResult)
   vi.mocked(useWarehouses).mockReturnValue(hookResult(mockWarehouses))
-  vi.mocked(useCompanyMarketplaces).mockReturnValue(hookResult(mockMarketplaces))
+  vi.mocked(usePnlChannels).mockReturnValue(hookResult(mockChannels))
   vi.mocked(useMarketplaceReconcileStock).mockReturnValue({ mutateAsync, isPending: false } as never)
   renderPage()
 
@@ -173,7 +175,7 @@ it('step 3 shows reconciliation complete message', async () => {
     .mockResolvedValueOnce(mockPreviewResult)
     .mockResolvedValueOnce(mockConfirmResult)
   vi.mocked(useWarehouses).mockReturnValue(hookResult(mockWarehouses))
-  vi.mocked(useCompanyMarketplaces).mockReturnValue(hookResult(mockMarketplaces))
+  vi.mocked(usePnlChannels).mockReturnValue(hookResult(mockChannels))
   vi.mocked(useMarketplaceReconcileStock).mockReturnValue({ mutateAsync, isPending: false } as never)
   renderPage()
 
@@ -198,7 +200,7 @@ it('shows unmatched products and keeps the preview available after an apply fail
     .mockRejectedValueOnce({ status: 409, message: 'Reconciliation unavailable' })
     .mockResolvedValueOnce(mockConfirmResult)
   vi.mocked(useWarehouses).mockReturnValue(querySuccess(mockWarehouses))
-  vi.mocked(useCompanyMarketplaces).mockReturnValue(querySuccess(mockMarketplaces))
+  vi.mocked(usePnlChannels).mockReturnValue(querySuccess(mockChannels) as never)
   vi.mocked(useMarketplaceReconcileStock).mockReturnValue(idleMutation({ mutateAsync }))
 
   renderPage()
@@ -226,16 +228,40 @@ it('shows unmatched products and keeps the preview available after an apply fail
   await user.click(confirm)
   expect(await screen.findByRole('heading', { name: 'Reconciliation complete' })).toBeInTheDocument()
   expect(mutateAsync.mock.calls.map(([form]) => ({
-    marketplace: form.get('marketplace_id'),
+    channel: form.get('channel'),
+    legacy: form.has('marketplace_id'),
     warehouse: form.get('warehouse_id'),
     dryRun: form.get('dry_run'),
   }))).toEqual([
-    { marketplace: 'm2', warehouse: 'w1', dryRun: 'true' },
-    { marketplace: 'm2', warehouse: 'w1', dryRun: 'true' },
-    { marketplace: 'm2', warehouse: 'w1', dryRun: 'false' },
-    { marketplace: 'm2', warehouse: 'w1', dryRun: 'false' },
+    { channel: 'm2', legacy: false, warehouse: 'w1', dryRun: 'true' },
+    { channel: 'm2', legacy: false, warehouse: 'w1', dryRun: 'true' },
+    { channel: 'm2', legacy: false, warehouse: 'w1', dryRun: 'false' },
+    { channel: 'm2', legacy: false, warehouse: 'w1', dryRun: 'false' },
   ])
 
   await user.click(screen.getByRole('button', { name: 'Reconcile Another File' }))
   expect(screen.getByRole('button', { name: 'Preview Changes' })).toBeDisabled()
+})
+
+const unavailable = { status: 503, message: 'Channels unavailable' }
+
+it.each([
+  ['loading', () => queryPending<typeof mockChannels>(), 'Loading sales channels...'],
+  ['empty', () => querySuccess([]), 'No sales channels.'],
+  ['failed', () => queryError<typeof mockChannels, typeof unavailable>(unavailable, vi.fn()), 'Could not load sales channels'],
+])('says when the channel list is %s and still reconciles without a channel', async (_state, result, text) => {
+  const mutateAsync = vi.fn().mockResolvedValue(mockPreviewResult)
+  vi.mocked(useWarehouses).mockReturnValue(hookResult(mockWarehouses))
+  vi.mocked(usePnlChannels).mockReturnValue(result() as never)
+  vi.mocked(useMarketplaceReconcileStock).mockReturnValue(idleMutation({ mutateAsync }))
+  renderPage()
+
+  expect(screen.getByText(text)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('combobox'))
+  fireEvent.click(screen.getByRole('option', { name: 'Warehouse A' }))
+  attachFile()
+  await userEvent.click(screen.getByRole('button', { name: 'Preview Changes' }))
+
+  expect(await screen.findByText('Will adjust')).toBeInTheDocument()
+  expect(mutateAsync.mock.calls[0][0].has('channel')).toBe(false)
 })

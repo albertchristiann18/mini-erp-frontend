@@ -26,10 +26,6 @@ vi.mock('../../../hooks/api/inventory', () => ({
   useCreateProductSupplier: vi.fn(() => ({ mutateAsync: vi.fn().mockResolvedValue({}), isPending: false })),
   useDeleteProductSupplier: vi.fn(() => ({ mutate: vi.fn(), isPending: false })),
   useSuppliers: vi.fn(() => ({ data: undefined, isLoading: false })),
-  useProductBusinessEntities: vi.fn(() => ({ data: undefined, isLoading: false })),
-  useAttachBusinessEntity: vi.fn(() => ({ mutate: vi.fn(), isPending: false })),
-  useDetachBusinessEntity: vi.fn(() => ({ mutate: vi.fn(), isPending: false })),
-  useBusinessEntities: vi.fn(() => ({ data: undefined, isLoading: false })),
 }))
 
 vi.mock('react-router-dom', async () => {
@@ -70,6 +66,7 @@ function mutationMock(overrides?: Record<string, unknown>) {
 }
 
 const baseProduct: Product = {
+  business_entity: null,
   id: '123', company: 'c1', category: 'cat1', category_id: 'cat1', category_name: 'Category 1',
   name: 'Test Product', sku_code: 'TST', description: 'A test product description',
   total_qty: 0, total_cogs: 0, length: 0, width: 0, height: 0, weight: 0,

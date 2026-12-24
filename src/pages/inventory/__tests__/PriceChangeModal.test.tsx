@@ -21,6 +21,7 @@ const mockProduct = {
   category: 'cat1',
   category_id: 'cat1',
   category_name: 'Category 1',
+  business_entity: null,
   sku_code: 'TP-001',
   description: 'Test description',
   total_qty: 100,

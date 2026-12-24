@@ -1,7 +1,7 @@
 import { http } from '../lib/http'
 import type {
   AccountsPayable, AccountsReceivable, Expense, ExpenseCategory,
-  DashboardKPIs, IncomeStatement, BalanceSheet, CashFlow, ExpenseSummary,
+  DashboardKPIs, ExpenseSummary,
   FinanceCutoff, FinanceScopeOptions, RecapFilters, RecapListing,
   FinanceCashAccount, FinanceOpenings, FinanceOpeningsWrite, FinanceSubcategory, RecapRow, RecapWrite, PnlReportHeader,
   PnlIncomeStatement, PnlSalesExpenses, PnlPerformance, FinanceScope, CogsListing, FinancialPosition, FinancePeriodCloseCheck, FinancePeriodCloseWrite,
@@ -55,17 +55,8 @@ export const getAccountsReceivable = (params?: Record<string, string | number>):
 export const settleReceivable = (id: string, data: { settled_amount: number }): Promise<unknown> =>
   http.post(`/accounts-receivable/${id}/settle/`, data)
 
-export const getDashboardKPIs = (params: { company_id: string; start_date: string; end_date: string }): Promise<DashboardKPIs> =>
-  http.get<DashboardKPIs>('/reports/dashboard/', { params })
-
-export const getIncomeStatement = (params: { company_id: string; start_date: string; end_date: string }): Promise<IncomeStatement> =>
-  http.get<IncomeStatement>('/reports/income-statement/', { params })
-
-export const getBalanceSheet = (params: { company_id: string; as_of_date: string }): Promise<BalanceSheet> =>
-  http.get<BalanceSheet>('/reports/balance-sheet/', { params })
-
-export const getCashFlow = (params: { company_id: string; start_date: string; end_date: string }): Promise<CashFlow> =>
-  http.get<CashFlow>('/reports/cash-flow/', { params })
+export const getDashboardKPIs = (params: { start_date: string; end_date: string }): Promise<DashboardKPIs> =>
+  http.get<DashboardKPIs>('/finance/dashboard-kpis/', { params })
 
 export const getFinanceScopeOptions = () => http.get<FinanceScopeOptions>('/finance/scopes/')
 

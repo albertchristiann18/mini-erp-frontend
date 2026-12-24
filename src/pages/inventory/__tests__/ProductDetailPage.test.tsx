@@ -11,10 +11,6 @@ import { server } from '../../../test/mswServer'
 const mockUseProduct = vi.fn()
 const mockUseSaveVariants = vi.fn()
 const mockUseProductSuppliers = vi.fn()
-const mockUseProductBusinessEntities = vi.fn()
-const mockUseAttachBusinessEntity = vi.fn()
-const mockUseDetachBusinessEntity = vi.fn()
-const mockUseBusinessEntities = vi.fn()
 const mockUseAuth = vi.fn()
 const mockUseUpdateProductSupplier = vi.fn()
 const mockMutateAsync = vi.fn()
@@ -23,11 +19,13 @@ vi.mock('../../../hooks/api/inventory', () => ({
   useProduct: (...args: unknown[]) => mockUseProduct(...args),
   useSaveVariants: (...args: unknown[]) => mockUseSaveVariants(...args),
   useProductSuppliers: (...args: unknown[]) => mockUseProductSuppliers(...args),
-  useProductBusinessEntities: (...args: unknown[]) => mockUseProductBusinessEntities(...args),
-  useAttachBusinessEntity: (...args: unknown[]) => mockUseAttachBusinessEntity(...args),
-  useDetachBusinessEntity: (...args: unknown[]) => mockUseDetachBusinessEntity(...args),
-  useBusinessEntities: (...args: unknown[]) => mockUseBusinessEntities(...args),
   useUpdateProductSupplier: (...args: unknown[]) => mockUseUpdateProductSupplier(...args),
+  useUpdateProduct: () => ({ mutate: vi.fn(), isPending: false }),
+}))
+
+// The entity selector has its own tests in ProductEntity.test.tsx.
+vi.mock('../../../hooks/api/useRecap', () => ({
+  useFinanceScopeOptions: () => ({ data: { brands: [], entities: [] } }),
 }))
 
 vi.mock('../../../contexts/AuthContext', () => ({
@@ -46,6 +44,7 @@ vi.mock('react-router-dom', async () => {
 })
 
 const baseProduct = {
+  business_entity: null,
   id: 'p1',
   company: 'c1',
   name: 'Test Product',
@@ -98,10 +97,6 @@ it('test_product_detail_shows_suppliers_section', () => {
   mockUseProduct.mockReturnValue({ data: baseProduct, isLoading: false })
   mockUseSaveVariants.mockReturnValue({ mutateAsync: vi.fn(), isPending: false })
   mockUseProductSuppliers.mockReturnValue({ data: { results: mockSuppliers, count: 2, next: null, previous: null } })
-  mockUseProductBusinessEntities.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null } })
-  mockUseAttachBusinessEntity.mockReturnValue({ mutate: vi.fn() })
-  mockUseDetachBusinessEntity.mockReturnValue({ mutate: vi.fn() })
-  mockUseBusinessEntities.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null } })
 
   renderPage()
 
@@ -144,10 +139,6 @@ describe('private gallery images', () => {
     })
     mockUseSaveVariants.mockReturnValue({ mutateAsync: vi.fn(), isPending: false })
     mockUseProductSuppliers.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null } })
-    mockUseProductBusinessEntities.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null } })
-    mockUseAttachBusinessEntity.mockReturnValue({ mutate: vi.fn() })
-    mockUseDetachBusinessEntity.mockReturnValue({ mutate: vi.fn() })
-    mockUseBusinessEntities.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null } })
 
     const { unmount } = renderPage()
     try {
@@ -173,10 +164,6 @@ it('test_product_detail_supplier_link_renders', () => {
   mockUseProduct.mockReturnValue({ data: baseProduct, isLoading: false })
   mockUseSaveVariants.mockReturnValue({ mutateAsync: vi.fn(), isPending: false })
   mockUseProductSuppliers.mockReturnValue({ data: { results: mockSuppliers, count: 2, next: null, previous: null } })
-  mockUseProductBusinessEntities.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null } })
-  mockUseAttachBusinessEntity.mockReturnValue({ mutate: vi.fn() })
-  mockUseDetachBusinessEntity.mockReturnValue({ mutate: vi.fn() })
-  mockUseBusinessEntities.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null } })
 
   renderPage()
 
@@ -192,10 +179,6 @@ it('test_product_detail_supplier_no_link_shows_fallback', () => {
   mockUseProduct.mockReturnValue({ data: baseProduct, isLoading: false })
   mockUseSaveVariants.mockReturnValue({ mutateAsync: vi.fn(), isPending: false })
   mockUseProductSuppliers.mockReturnValue({ data: { results: mockSuppliers, count: 2, next: null, previous: null } })
-  mockUseProductBusinessEntities.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null } })
-  mockUseAttachBusinessEntity.mockReturnValue({ mutate: vi.fn() })
-  mockUseDetachBusinessEntity.mockReturnValue({ mutate: vi.fn() })
-  mockUseBusinessEntities.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null } })
 
   renderPage()
 
@@ -207,53 +190,10 @@ it('test_product_detail_no_suppliers_shows_empty_state', () => {
   mockUseProduct.mockReturnValue({ data: baseProduct, isLoading: false })
   mockUseSaveVariants.mockReturnValue({ mutateAsync: vi.fn(), isPending: false })
   mockUseProductSuppliers.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null } })
-  mockUseProductBusinessEntities.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null } })
-  mockUseAttachBusinessEntity.mockReturnValue({ mutate: vi.fn() })
-  mockUseDetachBusinessEntity.mockReturnValue({ mutate: vi.fn() })
-  mockUseBusinessEntities.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null } })
 
   renderPage()
 
   expect(screen.getByText('No suppliers linked')).toBeInTheDocument()
-})
-
-it('test_shows_business_entities_section', () => {
-  mockUseAuth.mockReturnValue({ user: { is_staff: true } })
-  mockUseProduct.mockReturnValue({ data: baseProduct, isLoading: false })
-  mockUseSaveVariants.mockReturnValue({ mutateAsync: vi.fn(), isPending: false })
-  mockUseProductSuppliers.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null } })
-  mockUseProductBusinessEntities.mockReturnValue({
-    data: {
-      results: [
-        { id: 'pbe1', product_id: 'p1', product_name: 'Test Product', product_sku: 'TST-001', business_entity_id: 'be1', business_entity_name: 'Toko A', marketplace_id: 'm1', marketplace_name: 'Shopee', cdate: '' },
-      ],
-      count: 1, next: null, previous: null,
-    },
-  })
-  mockUseAttachBusinessEntity.mockReturnValue({ mutate: vi.fn() })
-  mockUseDetachBusinessEntity.mockReturnValue({ mutate: vi.fn() })
-  mockUseBusinessEntities.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null } })
-
-  renderPage()
-
-  expect(screen.getByText('Business Entities')).toBeInTheDocument()
-  expect(screen.getByText('Toko A')).toBeInTheDocument()
-  expect(screen.getByText('Shopee')).toBeInTheDocument()
-})
-
-it('test_shows_empty_business_entities', () => {
-  mockUseAuth.mockReturnValue({ user: { is_staff: true } })
-  mockUseProduct.mockReturnValue({ data: baseProduct, isLoading: false })
-  mockUseSaveVariants.mockReturnValue({ mutateAsync: vi.fn(), isPending: false })
-  mockUseProductSuppliers.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null } })
-  mockUseProductBusinessEntities.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null } })
-  mockUseAttachBusinessEntity.mockReturnValue({ mutate: vi.fn() })
-  mockUseDetachBusinessEntity.mockReturnValue({ mutate: vi.fn() })
-  mockUseBusinessEntities.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null } })
-
-  renderPage()
-
-  expect(screen.getByText('No business entities attached')).toBeInTheDocument()
 })
 
 it('hides edit pencil for non-staff users', () => {
@@ -261,10 +201,6 @@ it('hides edit pencil for non-staff users', () => {
   mockUseProduct.mockReturnValue({ data: baseProduct, isLoading: false })
   mockUseSaveVariants.mockReturnValue({ mutateAsync: vi.fn(), isPending: false })
   mockUseProductSuppliers.mockReturnValue({ data: { results: mockSuppliers, count: 2, next: null, previous: null } })
-  mockUseProductBusinessEntities.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null } })
-  mockUseAttachBusinessEntity.mockReturnValue({ mutate: vi.fn() })
-  mockUseDetachBusinessEntity.mockReturnValue({ mutate: vi.fn() })
-  mockUseBusinessEntities.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null } })
 
   renderPage()
 
@@ -276,10 +212,6 @@ it('sends null when saving empty supplier link', async () => {
   mockUseProduct.mockReturnValue({ data: baseProduct, isLoading: false })
   mockUseSaveVariants.mockReturnValue({ mutateAsync: vi.fn(), isPending: false })
   mockUseProductSuppliers.mockReturnValue({ data: { results: mockSuppliers, count: 2, next: null, previous: null } })
-  mockUseProductBusinessEntities.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null } })
-  mockUseAttachBusinessEntity.mockReturnValue({ mutate: vi.fn() })
-  mockUseDetachBusinessEntity.mockReturnValue({ mutate: vi.fn() })
-  mockUseBusinessEntities.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null } })
 
   renderPage()
 
@@ -298,10 +230,6 @@ it('shows error toast when save fails and dialog stays open', async () => {
   mockUseProduct.mockReturnValue({ data: baseProduct, isLoading: false })
   mockUseSaveVariants.mockReturnValue({ mutateAsync: vi.fn(), isPending: false })
   mockUseProductSuppliers.mockReturnValue({ data: { results: mockSuppliers, count: 2, next: null, previous: null } })
-  mockUseProductBusinessEntities.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null } })
-  mockUseAttachBusinessEntity.mockReturnValue({ mutate: vi.fn() })
-  mockUseDetachBusinessEntity.mockReturnValue({ mutate: vi.fn() })
-  mockUseBusinessEntities.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null } })
 
   renderPage()
 
@@ -325,10 +253,6 @@ it('renders without crashing when variant_options has non-array values', () => {
   })
   mockUseSaveVariants.mockReturnValue({ mutateAsync: vi.fn(), isPending: false })
   mockUseProductSuppliers.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null } })
-  mockUseProductBusinessEntities.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null } })
-  mockUseAttachBusinessEntity.mockReturnValue({ mutate: vi.fn() })
-  mockUseDetachBusinessEntity.mockReturnValue({ mutate: vi.fn() })
-  mockUseBusinessEntities.mockReturnValue({ data: { results: [], count: 0, next: null, previous: null } })
 
   renderPage()
 
@@ -346,10 +270,6 @@ it('shows ErrorState when useProduct fetch fails', () => {
   })
   mockUseSaveVariants.mockReturnValue({ mutateAsync: vi.fn(), isPending: false })
   mockUseProductSuppliers.mockReturnValue({ data: undefined })
-  mockUseProductBusinessEntities.mockReturnValue({ data: undefined })
-  mockUseAttachBusinessEntity.mockReturnValue({ mutate: vi.fn() })
-  mockUseDetachBusinessEntity.mockReturnValue({ mutate: vi.fn() })
-  mockUseBusinessEntities.mockReturnValue({ data: undefined })
 
   renderPage()
 

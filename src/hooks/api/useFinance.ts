@@ -4,7 +4,7 @@ import {
   getExpenseCategories,
   getAccountsPayable, recordPayment,
   getAccountsReceivable, settleReceivable,
-  getDashboardKPIs, getIncomeStatement, getBalanceSheet, getCashFlow,
+  getDashboardKPIs,
 } from '../../api/finance'
 import { useAuth } from '../../contexts/AuthContext'
 import {
@@ -13,10 +13,9 @@ import {
   accountsPayableKeys,
   accountsReceivableKeys,
   dashboardKpiKeys,
-  incomeStatementKeys,
-  balanceSheetKeys,
-  cashFlowKeys,
 } from '../../lib/financeKeys'
+import type { ApiError } from '../../lib/errors'
+import type { DashboardKPIs } from '../../types/finance'
 
 const DEFAULT_COMPANY = import.meta.env.VITE_DEFAULT_COMPANY_ID || ''
 
@@ -104,45 +103,11 @@ export const useSettleReceivable = () => {
 }
 
 export const useDashboardKPIs = (startDate: string, endDate: string) => {
-  const { user } = useAuth()
-  const companyId = user?.company_id || DEFAULT_COMPANY
-  return useQuery({
-    queryKey: dashboardKpiKeys.list({ company_id: companyId, startDate, endDate }),
-    queryFn: () => getDashboardKPIs({ company_id: companyId, start_date: startDate, end_date: endDate }),
-    enabled: !!startDate && !!endDate && !!companyId,
-    staleTime: STALE_VOLATILE,
-  })
-}
-
-export const useIncomeStatement = (startDate: string, endDate: string) => {
-  const { user } = useAuth()
-  const companyId = user?.company_id || DEFAULT_COMPANY
-  return useQuery({
-    queryKey: incomeStatementKeys.list({ company_id: companyId, startDate, endDate }),
-    queryFn: () => getIncomeStatement({ company_id: companyId, start_date: startDate, end_date: endDate }),
-    enabled: !!startDate && !!endDate && !!companyId,
-    staleTime: STALE_VOLATILE,
-  })
-}
-
-export const useBalanceSheet = (asOfDate: string) => {
-  const { user } = useAuth()
-  const companyId = user?.company_id || DEFAULT_COMPANY
-  return useQuery({
-    queryKey: balanceSheetKeys.list({ company_id: companyId, asOfDate }),
-    queryFn: () => getBalanceSheet({ company_id: companyId, as_of_date: asOfDate }),
-    enabled: !!asOfDate && !!companyId,
-    staleTime: STALE_VOLATILE,
-  })
-}
-
-export const useCashFlow = (startDate: string, endDate: string) => {
-  const { user } = useAuth()
-  const companyId = user?.company_id || DEFAULT_COMPANY
-  return useQuery({
-    queryKey: cashFlowKeys.list({ company_id: companyId, startDate, endDate }),
-    queryFn: () => getCashFlow({ company_id: companyId, start_date: startDate, end_date: endDate }),
-    enabled: !!startDate && !!endDate && !!companyId,
+  const company = useAuth().user?.company_id
+  return useQuery<DashboardKPIs, ApiError>({
+    queryKey: dashboardKpiKeys.list({ company, startDate, endDate }),
+    queryFn: () => getDashboardKPIs({ start_date: startDate, end_date: endDate }),
+    enabled: !!startDate && !!endDate && !!company,
     staleTime: STALE_VOLATILE,
   })
 }

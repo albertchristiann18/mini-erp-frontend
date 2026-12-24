@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { vi, it, expect, beforeEach } from 'vitest'
 import ProductEditPage from '../ProductEditPage'
-import { idleMutation, queryPending, querySuccess } from '../../../test/queryHookFixtures'
+import { idleMutation, querySuccess } from '../../../test/queryHookFixtures'
 import type { Product } from '../../../types/inventory'
 
 vi.mock('../../../hooks/api/inventory', () => ({
@@ -19,10 +19,6 @@ vi.mock('../../../hooks/api/inventory', () => ({
   useCreateProductSupplier: vi.fn(),
   useDeleteProductSupplier: vi.fn(),
   useSuppliers: vi.fn(),
-  useProductBusinessEntities: vi.fn(() => ({ data: undefined, isLoading: false })),
-  useAttachBusinessEntity: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
-  useDetachBusinessEntity: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
-  useBusinessEntities: vi.fn(() => ({ data: undefined, isLoading: false })),
   useUploadVariantPhoto: vi.fn(() => ({ mutate: vi.fn(), isPending: false })),
   useDeleteVariantPhoto: vi.fn(() => ({ mutate: vi.fn(), isPending: false })),
   useUploadDimensionImage: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
@@ -31,6 +27,9 @@ vi.mock('../../../hooks/api/inventory', () => ({
   useDeleteProductPhoto: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
   useReorderProductPhotos: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
 }))
+
+// The entity selector has its own tests in ProductEntity.test.tsx.
+vi.mock('../ProductEntitySection', () => ({ ProductEntitySection: () => null }))
 
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual('react-router-dom')
@@ -47,14 +46,14 @@ vi.mock('../../../lib/toast', () => ({
 import {
   useProduct, useCategories, useCreateProduct, useUpdateProduct, useSaveVariants,
   useProductSuppliers, useCreateProductSupplier, useDeleteProductSupplier, useSuppliers,
-  useSaveAnyVariants, useProductBusinessEntities, useBusinessEntities, useAttachBusinessEntity,
-  useDetachBusinessEntity,
+  useSaveAnyVariants,
 } from '../../../hooks/api/inventory'
 import { useParams } from 'react-router-dom'
 import { toast } from '../../../lib/toast'
 import { initializeRows } from '../../../hooks/inventory/productEditHelpers'
 
 const baseProduct = {
+  business_entity: null,
   id: '123',
   company: 'c1',
   category: 'cat1',
@@ -115,10 +114,6 @@ beforeEach(() => {
   vi.mocked(useCreateProductSupplier).mockReturnValue(mutationMock())
   vi.mocked(useDeleteProductSupplier).mockReturnValue(mutationMock())
   vi.mocked(useSuppliers).mockReturnValue(hookResult(undefined))
-  vi.mocked(useProductBusinessEntities).mockReturnValue(queryPending())
-  vi.mocked(useBusinessEntities).mockReturnValue(queryPending())
-  vi.mocked(useAttachBusinessEntity).mockReturnValue(idleMutation())
-  vi.mocked(useDetachBusinessEntity).mockReturnValue(idleMutation())
 })
 
 it('renders "New Product" heading when no :id param', () => {
@@ -389,53 +384,6 @@ it('links a selected supplier with an optional URL and removes an existing suppl
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Attach Supplier' })).not.toBeInTheDocument())
   expect(attach).toHaveBeenCalledWith({ supplier_id: 'supplier-2', supplier_link: 'https://example.test/new' })
   expect(toast.success).toHaveBeenCalledWith('Supplier linked')
-})
-
-it('prevents a second store for the same marketplace and attaches another marketplace store', async () => {
-  const user = userEvent.setup()
-  vi.mocked(useParams).mockReturnValue({ id: '123' })
-  vi.mocked(useProduct).mockReturnValue(querySuccess(baseProduct))
-  const assignment = {
-    id: 'assignment-1', product_id: '123', product_name: baseProduct.name, product_sku: baseProduct.sku_code,
-    business_entity_id: 'entity-1', business_entity_name: 'Original Store', marketplace_id: 'market-1',
-    marketplace_name: 'Shopee', cdate: '',
-  }
-  vi.mocked(useProductBusinessEntities).mockReturnValue(querySuccess({
-    results: [assignment], count: 1, next: null, previous: null,
-  }))
-  const storeDefaults = { company_id: 'c1', is_active: true, cdate: '', udate: '' }
-  vi.mocked(useBusinessEntities).mockReturnValue(querySuccess({
-    results: [
-      { ...storeDefaults, id: 'entity-2', name: 'Duplicate Store', marketplace_id: 'market-1', marketplace_name: 'Shopee' },
-      { ...storeDefaults, id: 'entity-3', name: 'Other Store', marketplace_id: 'market-2', marketplace_name: 'TikTok' },
-    ],
-    count: 2, next: null, previous: null,
-  }))
-  const context = { client: new QueryClient(), meta: undefined }
-  const attach = vi.fn<ReturnType<typeof useAttachBusinessEntity>['mutate']>()
-    .mockImplementation((id, callbacks) => callbacks?.onSuccess?.({
-      id: 'assignment-2', product_id: '123', business_entity_id: id, created: true,
-    }, id, undefined, context))
-  const detach = vi.fn<ReturnType<typeof useDetachBusinessEntity>['mutate']>()
-    .mockImplementation((id, callbacks) => callbacks?.onSuccess?.(undefined, id, undefined, context))
-  vi.mocked(useAttachBusinessEntity).mockReturnValue(idleMutation({ mutate: attach }))
-  vi.mocked(useDetachBusinessEntity).mockReturnValue(idleMutation({ mutate: detach }))
-  renderPage()
-  expect(screen.getByText('Original Store')).toBeInTheDocument()
-  await user.click(screen.getByRole('button', { name: 'Remove business entity' }))
-  expect(detach).toHaveBeenCalledWith('assignment-1', expect.any(Object))
-  expect(toast.success).toHaveBeenCalledWith('Detached')
-
-  await user.click(screen.getAllByRole('button', { name: 'Attach' })[1])
-  const dialog = within(screen.getByRole('dialog', { name: 'Attach Business Entity' }))
-  await user.click(dialog.getByRole('combobox'))
-  expect(await screen.findByRole('option', { name: /Duplicate Store/ })).toHaveAttribute('aria-disabled', 'true')
-  await user.click(screen.getByRole('option', { name: /Other Store/ }))
-  await user.click(dialog.getByRole('button', { name: 'Attach' }))
-
-  expect(attach).toHaveBeenCalledWith('entity-3', expect.any(Object))
-  expect(toast.success).toHaveBeenCalledWith('Business entity attached')
-  expect(screen.queryByRole('dialog', { name: 'Attach Business Entity' })).not.toBeInTheDocument()
 })
 
 it('initializeRows heals mismatched variant_values keys positionally', () => {

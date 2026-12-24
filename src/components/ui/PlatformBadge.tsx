@@ -1,5 +1,5 @@
 interface Props {
-  platform: 'SHOPEE' | 'TIKTOK' | 'MANUAL'
+  platform: 'SHOPEE' | 'TIKTOK' | 'MANUAL' | null
 }
 
 const config = {
@@ -9,6 +9,7 @@ const config = {
 }
 
 export function PlatformBadge({ platform }: Props) {
+  if (!platform) return <span>—</span>
   const c = config[platform] ?? config.MANUAL
   return (
     <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${c.className}`}>

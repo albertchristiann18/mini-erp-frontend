@@ -1,4 +1,6 @@
 import { useState, useMemo } from 'react'
+import { Link } from 'react-router-dom'
+import { useAuth } from '../../contexts/AuthContext'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
@@ -33,6 +35,8 @@ export default function SalesDashboardPage() {
   const [platformFilter, setPlatformFilter] = useState<'ALL' | 'SHOPEE' | 'TIKTOK' | 'MANUAL'>('ALL')
   const [page, setPage] = useState(1)
   const [avgDays, setAvgDays] = useState<7 | 30>(30)
+  const role = useAuth().user?.role
+  const canUpload = role === 'admin' || role === 'finance'
 
   const summaryParams: Record<string, string | number> = { page_size: 500, date_from: dateFrom, date_to: dateTo }
   const { data: summaryData } = useSalesOrdersFiltered(summaryParams)
@@ -40,7 +44,7 @@ export default function SalesDashboardPage() {
 
   const listParams: Record<string, string | number> = { page, page_size: 20, date_from: dateFrom, date_to: dateTo }
   if (statusFilter !== 'ALL') listParams.status = statusFilter
-  if (platformFilter !== 'ALL') listParams.source_platform = platformFilter
+  if (platformFilter !== 'ALL') listParams.platform = platformFilter
   const { data: listData, isLoading: listLoading, isError: listError, error: listErrorVal, refetch: listRefetch } = useSalesOrdersFiltered(listParams)
   const totalPages = listData ? Math.ceil(listData.count / 20) : 1
 
@@ -52,7 +56,7 @@ export default function SalesDashboardPage() {
   const { data: avgSalesData, isLoading: avgLoading, isError: avgError, error: avgErrorVal, refetch: avgRefetch } = useAvgSales(variantIds, avgDays)
 
   const totalRevenue = useMemo(
-    () => allOrders.reduce((sum, o) => sum + o.net_revenue, 0),
+    () => allOrders.reduce((sum, o) => sum + Number(o.net_revenue), 0),
     [allOrders]
   )
   const cancelledCount = useMemo(
@@ -142,10 +146,10 @@ export default function SalesDashboardPage() {
         <TableCell className="font-mono text-xs">{so.order_number}</TableCell>
         <TableCell className="text-muted-foreground text-xs">{formatDate(so.order_date)}</TableCell>
         <TableCell><Badge variant={statusVariant[so.status]}>{so.status}</Badge></TableCell>
-        <TableCell><PlatformBadge platform={so.source_platform} /></TableCell>
+        <TableCell><PlatformBadge platform={so.platform} /></TableCell>
         <TableCell className="text-right">{formatIDR(so.net_revenue)}</TableCell>
         <TableCell className="text-right text-muted-foreground">{formatIDR(so.total_cogs)}</TableCell>
-        <TableCell className={`text-right font-medium ${so.gross_profit < 0 ? 'text-destructive' : ''}`}>
+        <TableCell className={`text-right font-medium ${Number(so.gross_profit) < 0 ? 'text-destructive' : ''}`}>
           {formatIDR(so.gross_profit)}
         </TableCell>
       </TableRow>
@@ -156,6 +160,7 @@ export default function SalesDashboardPage() {
     <div className="space-y-6">
       <div className="flex items-center gap-4 flex-wrap">
         <h1 className="text-2xl font-semibold flex-1">Sales Dashboard</h1>
+        {canUpload && <Link to="/finance/shopee-uploads" className="text-sm text-primary underline">Import Shopee orders</Link>}
         <div className="flex items-center gap-2">
           <Input type="date" value={dateFrom} onChange={e => { setDateFrom(e.target.value); setPage(1) }} className="w-36 text-sm" />
           <span className="text-muted-foreground text-sm">to</span>

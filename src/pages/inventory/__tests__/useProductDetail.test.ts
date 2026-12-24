@@ -5,7 +5,6 @@
  * Covers:
  *   - price-edit: handleStartEditPrices, handleCancelPrices, handleSavePrices (success + failure)
  *   - supplier-link: handleSaveSupplierLink (empty→null, success, failure)
- *   - attach/detach business entity
  *   - derived values: dims, activeVariants, marketplaceIds
  */
 import { renderHook, act } from '@testing-library/react'
@@ -22,10 +21,6 @@ vi.mock('../../../hooks/api/inventory', () => ({
   useProduct: vi.fn(),
   useSaveVariants: vi.fn(),
   useProductSuppliers: vi.fn(),
-  useProductBusinessEntities: vi.fn(),
-  useAttachBusinessEntity: vi.fn(),
-  useDetachBusinessEntity: vi.fn(),
-  useBusinessEntities: vi.fn(),
   useUpdateProductSupplier: vi.fn(),
 }))
 
@@ -51,10 +46,6 @@ import {
   useProduct,
   useSaveVariants,
   useProductSuppliers,
-  useProductBusinessEntities,
-  useAttachBusinessEntity,
-  useDetachBusinessEntity,
-  useBusinessEntities,
   useUpdateProductSupplier,
 } from '../../../hooks/api/inventory'
 import { useQueryClient } from '@tanstack/react-query'
@@ -74,6 +65,7 @@ function wrapper({ children }: { children: React.ReactNode }) {
 }
 
 const baseProduct = {
+  business_entity: null,
   id: 'p1',
   company: 'c1',
   name: 'Test Product',
@@ -121,14 +113,6 @@ function setupDefaults() {
     isPending: false,
   } as never)
   vi.mocked(useProductSuppliers).mockReturnValue({
-    data: { results: [], count: 0, next: null, previous: null },
-  } as never)
-  vi.mocked(useProductBusinessEntities).mockReturnValue({
-    data: { results: [], count: 0, next: null, previous: null },
-  } as never)
-  vi.mocked(useAttachBusinessEntity).mockReturnValue({ mutate: vi.fn() } as never)
-  vi.mocked(useDetachBusinessEntity).mockReturnValue({ mutate: vi.fn() } as never)
-  vi.mocked(useBusinessEntities).mockReturnValue({
     data: { results: [], count: 0, next: null, previous: null },
   } as never)
   vi.mocked(useUpdateProductSupplier).mockReturnValue({
@@ -364,27 +348,5 @@ describe('supplier-link edit', () => {
     await act(async () => { await result.current.handleSaveSupplierLink() })
 
     expect(mockMutateAsync).not.toHaveBeenCalled()
-  })
-})
-
-describe('attach/detach business entity', () => {
-  it('exposes attachMutation and detachMutation from hook', () => {
-    const mockAttach = { mutate: vi.fn() }
-    const mockDetach = { mutate: vi.fn() }
-    vi.mocked(useAttachBusinessEntity).mockReturnValue(mockAttach as never)
-    vi.mocked(useDetachBusinessEntity).mockReturnValue(mockDetach as never)
-
-    const { result } = renderHook(() => useProductDetail(), { wrapper })
-
-    expect(result.current.attachMutation).toBe(mockAttach)
-    expect(result.current.detachMutation).toBe(mockDetach)
-  })
-
-  it('showAttachModal starts false, setShowAttachModal toggles it', () => {
-    const { result } = renderHook(() => useProductDetail(), { wrapper })
-    expect(result.current.showAttachModal).toBe(false)
-
-    act(() => { result.current.setShowAttachModal(true) })
-    expect(result.current.showAttachModal).toBe(true)
   })
 })

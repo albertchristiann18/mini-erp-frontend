@@ -5,7 +5,8 @@ import { ArrowLeft } from 'lucide-react'
 import { VariasiSetupSection } from './VariasiSetup'
 import { DaftarVariasiTable } from './DaftarVariasi'
 import { useProductEdit } from '../../hooks/inventory/useProductEdit'
-import { BasicInfoSection, SuppliersSection, BusinessEntitiesSection } from './ProductEdit'
+import { BasicInfoSection, SuppliersSection } from './ProductEdit'
+import { ProductEntitySection } from './ProductEntitySection'
 import { toast } from '../../lib/toast'
 import { Loading, ErrorState } from '../../components/ui/queryPrimitives'
 
@@ -53,15 +54,6 @@ export default function ProductEditPage() {
     setNewSupplierLink,
     setSupplierSearch,
     setShowAttachSupplierModal,
-    assignments,
-    availableBEs,
-    attachedMarketplaceIds,
-    showAttachBEModal,
-    attachingBEId,
-    attachBEMutation,
-    detachBEMutation,
-    setShowAttachBEModal,
-    setAttachingBEId,
     handleAddProductSupplier,
     handleRemoveRow,
     handleRowChange,
@@ -187,19 +179,7 @@ export default function ProductEditPage() {
           />
         )}
 
-        {isEditing && (
-          <BusinessEntitiesSection
-            assignments={assignments}
-            availableBEs={availableBEs}
-            attachedMarketplaceIds={attachedMarketplaceIds}
-            showAttachBEModal={showAttachBEModal}
-            attachingBEId={attachingBEId}
-            attachBEMutation={attachBEMutation}
-            detachBEMutation={detachBEMutation}
-            setShowAttachBEModal={setShowAttachBEModal}
-            setAttachingBEId={setAttachingBEId}
-          />
-        )}
+        {isEditing && product && <ProductEntitySection productId={product.id} entityId={product.business_entity} />}
 
         <div className="flex justify-end gap-3">
           <Button

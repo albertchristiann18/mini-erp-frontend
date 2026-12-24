@@ -26,6 +26,3 @@ export const shopeeIncomeHoldKeys = createQueryKeys('shopee-income-holds')
 
 // Report endpoints — volatile (always fresh)
 export const dashboardKpiKeys = createQueryKeys('dashboard-kpis')
-export const incomeStatementKeys = createQueryKeys('income-statement')
-export const balanceSheetKeys = createQueryKeys('balance-sheet')
-export const cashFlowKeys = createQueryKeys('cash-flow')
