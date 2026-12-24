@@ -9,8 +9,8 @@ import { businessEntityKeys } from '../../../lib/inventoryKeys'
 
 const businessEntityHooks = createCrudHooks<
   BusinessEntity, PaginatedResponse<BusinessEntity>,
-  { name: string; marketplace_id: string; is_active?: boolean },
-  Partial<{ name: string; marketplace_id: string; is_active: boolean }>
+  { name: string; is_active?: boolean },
+  Partial<{ name: string; is_active: boolean }>
 >({
   resource: 'business-entities',
   list: (params) => getBusinessEntities(params as Record<string, string | number> | undefined),

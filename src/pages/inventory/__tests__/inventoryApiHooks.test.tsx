@@ -162,8 +162,8 @@ describe('inventory API hooks', () => {
     expect(queries).toEqual(['product-4', 'product-4', 'product-4', 'product-4'])
   })
 
-  it('reloads the marketplace entity list after creating, renaming, and removing a store', async () => {
-    const entity = { id: 'entity-3', marketplace_id: 'market-1', name: 'Travel Store', is_active: true }
+  it('reloads the searched entity list after creating, renaming, and removing a store', async () => {
+    const entity = { id: 'entity-3', name: 'Travel Store', is_active: true }
     const renamed = { ...entity, name: 'Travel Outlet' }
     let entities: typeof entity[] = []
     const queries: (string | null)[] = []
@@ -171,7 +171,7 @@ describe('inventory API hooks', () => {
     const endpoint = `${apiBaseUrl}/business-entities/`
     server.use(
       http.get(endpoint, ({ request }) => {
-        queries.push(new URL(request.url).searchParams.get('marketplace_id'))
+        queries.push(new URL(request.url).searchParams.get('search'))
         return HttpResponse.json(pageOf(entities))
       }),
       http.post(endpoint, async ({ request }) => {
@@ -190,7 +190,7 @@ describe('inventory API hooks', () => {
       }),
     )
     const { result } = renderHook(() => ({
-      entities: useBusinessEntities({ marketplace_id: 'market-1' }),
+      entities: useBusinessEntities({ search: 'Travel' }),
       create: useCreateBusinessEntity(),
       update: useUpdateBusinessEntity(),
       remove: useDeleteBusinessEntity(),
@@ -198,7 +198,7 @@ describe('inventory API hooks', () => {
 
     await waitFor(() => expect(result.current.entities.data?.results).toEqual([]))
     await act(async () => {
-      await result.current.create.mutateAsync({ marketplace_id: 'market-1', name: 'Travel Store' })
+      await result.current.create.mutateAsync({ name: 'Travel Store' })
     })
     await waitFor(() => expect(result.current.entities.data?.results).toEqual([entity]))
     await act(async () => {
@@ -207,8 +207,8 @@ describe('inventory API hooks', () => {
     await waitFor(() => expect(result.current.entities.data?.results).toEqual([renamed]))
     await act(async () => { await result.current.remove.mutateAsync('entity-3') })
     await waitFor(() => expect(result.current.entities.data?.results).toEqual([]))
-    expect(bodies).toEqual([{ marketplace_id: 'market-1', name: 'Travel Store' }, { name: 'Travel Outlet' }])
-    expect(queries).toEqual(['market-1', 'market-1', 'market-1', 'market-1'])
+    expect(bodies).toEqual([{ name: 'Travel Store' }, { name: 'Travel Outlet' }])
+    expect(queries).toEqual(['Travel', 'Travel', 'Travel', 'Travel'])
   })
 
   it('refreshes a filtered category list after creating, renaming, and deleting a category', async () => {

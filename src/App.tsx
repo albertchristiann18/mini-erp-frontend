@@ -50,7 +50,6 @@ const BulkStockUpdatePage = lazy(() => import('./pages/inventory/BulkStockUpdate
 const MarketplaceReconcilePage = lazy(() => import('./pages/marketplace/MarketplaceReconcilePage'))
 const ProductEditPage = lazy(() => import('./pages/inventory/ProductEditPage'))
 const CategoriesPage = lazy(() => import('./pages/inventory/CategoriesPage'))
-const MarketplacesPage = lazy(() => import('./pages/marketplace/MarketplacesPage'))
 const BusinessEntitiesPage = lazy(() => import('./pages/inventory/BusinessEntitiesPage'))
 const ColorAbbreviationsPage = lazy(() => import('./pages/inventory/ColorAbbreviationsPage'))
 const SuppliersPage = lazy(() => import('./pages/purchasing/SuppliersPage'))
@@ -121,7 +120,6 @@ export default function App() {
                   </Route>
                   <Route path="marketplace">
                     <Route path="settings" element={<Suspense fallback={<Loading />}><MarketplaceSettingsPage /></Suspense>} />
-                    <Route path="channels" element={<Suspense fallback={<Loading />}><MarketplacesPage /></Suspense>} />
                     <Route path="reconcile" element={<Suspense fallback={<Loading />}><MarketplaceReconcilePage /></Suspense>} />
                     <Route path="shopee/settings" element={<Suspense fallback={<Loading />}><ShopeeSettingsPage /></Suspense>} />
                     <Route path="shopee/webhook-logs" element={<Suspense fallback={<Loading />}><ShopeeWebhookLogPage /></Suspense>} />

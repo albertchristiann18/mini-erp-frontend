@@ -10,7 +10,6 @@ export const categoryKeys = createQueryKeys('categories')
 export const warehouseKeys = createQueryKeys('warehouses')
 export const supplierKeys = createQueryKeys('suppliers')
 export const masterCategoryKeys = createQueryKeys('master-categories')
-export const companyMarketplaceKeys = createQueryKeys('company-marketplaces')
 export const businessEntityKeys = createQueryKeys('business-entities')
 
 export const productKeys = createQueryKeys('products')

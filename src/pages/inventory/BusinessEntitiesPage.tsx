@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Search, Plus, Pencil } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
-import { useBusinessEntities, useCompanyMarketplaces, useCreateBusinessEntity, useUpdateBusinessEntity } from '../../hooks/api/inventory'
+import { useBusinessEntities, useCreateBusinessEntity, useUpdateBusinessEntity } from '../../hooks/api/inventory'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
 import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
@@ -9,7 +9,6 @@ import { Input } from '../../components/ui/input'
 import { Pagination } from '../../components/Pagination'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../../components/ui/dialog'
 import { Loading } from '../../components/ui/queryPrimitives'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { toast } from '../../lib/toast'
 import type { BusinessEntity } from '../../types/inventory'
 
@@ -21,23 +20,18 @@ export default function BusinessEntitiesPage() {
   const [showModal, setShowModal] = useState(false)
   const [editing, setEditing] = useState<BusinessEntity | undefined>()
   const [formName, setFormName] = useState('')
-  const [formMarketplace, setFormMarketplace] = useState('')
   const [formActive, setFormActive] = useState(true)
 
   const params: Record<string, string | number> = { page, page_size: 20 }
   if (search) params.search = search
   const { data, isLoading } = useBusinessEntities(params)
-  const { data: marketplaceData } = useCompanyMarketplaces({ page_size: 100 })
   const createMutation = useCreateBusinessEntity()
   const updateMutation = useUpdateBusinessEntity()
   const totalPages = data ? Math.ceil(data.count / 20) : 1
 
-  const marketplaces = marketplaceData?.results ?? []
-
   const openCreate = () => {
     setEditing(undefined)
     setFormName('')
-    setFormMarketplace('')
     setFormActive(true)
     setShowModal(true)
   }
@@ -45,22 +39,21 @@ export default function BusinessEntitiesPage() {
   const openEdit = (be: BusinessEntity) => {
     setEditing(be)
     setFormName(be.name)
-    setFormMarketplace(be.marketplace_id)
     setFormActive(be.is_active)
     setShowModal(true)
   }
 
   const handleSave = async () => {
-    if (!formName.trim() || !formMarketplace) return
+    if (!formName.trim()) return
     try {
       if (editing) {
         await updateMutation.mutateAsync({
           id: editing.id,
-          data: { name: formName.trim(), marketplace_id: formMarketplace, is_active: formActive },
+          data: { name: formName.trim(), is_active: formActive },
         })
         toast.success('Business entity updated')
       } else {
-        await createMutation.mutateAsync({ name: formName.trim(), marketplace_id: formMarketplace, is_active: formActive })
+        await createMutation.mutateAsync({ name: formName.trim(), is_active: formActive })
         toast.success('Business entity created')
       }
       setShowModal(false)
@@ -99,20 +92,18 @@ export default function BusinessEntitiesPage() {
           <TableHeader>
             <TableRow>
               <TableHead>Name</TableHead>
-              <TableHead>Marketplace</TableHead>
               <TableHead>Status</TableHead>
               {user?.is_staff && <TableHead className="w-24" />}
             </TableRow>
           </TableHeader>
           <TableBody>
             {isLoading ? (
-              <TableRow><TableCell colSpan={4}><Loading /></TableCell></TableRow>
+              <TableRow><TableCell colSpan={3}><Loading /></TableCell></TableRow>
             ) : data?.results.length === 0 ? (
-              <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground">No business entities yet</TableCell></TableRow>
+              <TableRow><TableCell colSpan={3} className="text-center text-muted-foreground">No business entities yet</TableCell></TableRow>
             ) : data?.results.map(be => (
               <TableRow key={be.id}>
                 <TableCell className="font-medium">{be.name}</TableCell>
-                <TableCell className="text-muted-foreground text-sm">{be.marketplace_name}</TableCell>
                 <TableCell>
                   <Badge variant={be.is_active ? 'success' : 'secondary'}>
                     {be.is_active ? 'Active' : 'Inactive'}
@@ -158,19 +149,6 @@ export default function BusinessEntitiesPage() {
               <label className="text-sm font-medium">Name <span className="text-destructive">*</span></label>
               <Input value={formName} onChange={e => setFormName(e.target.value)} placeholder="Business entity name" />
             </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Marketplace <span className="text-destructive">*</span></label>
-              <Select value={formMarketplace} onValueChange={setFormMarketplace}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select a marketplace" />
-                </SelectTrigger>
-                <SelectContent>
-                  {marketplaces.map(m => (
-                    <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={formActive} onChange={e => setFormActive(e.target.checked)} className="rounded" />
               Active
@@ -178,7 +156,7 @@ export default function BusinessEntitiesPage() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowModal(false)}>Cancel</Button>
-            <Button onClick={handleSave} disabled={!formName.trim() || !formMarketplace || createMutation.isPending || updateMutation.isPending}>
+            <Button onClick={handleSave} disabled={!formName.trim() || createMutation.isPending || updateMutation.isPending}>
               {createMutation.isPending || updateMutation.isPending ? 'Saving...' : editing ? 'Update' : 'Create'}
             </Button>
           </DialogFooter>

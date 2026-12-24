@@ -209,21 +209,10 @@ export interface InventorySummaryWarehouse {
   name: string
 }
 
-export interface CompanyMarketplace {
-  id: string
-  company_id: string
-  name: string
-  is_active: boolean
-  cdate: string
-  udate: string
-}
-
 export interface BusinessEntity {
   id: string
   company_id: string
   name: string
-  marketplace_id: string
-  marketplace_name: string
   is_active: boolean
   cdate: string
   udate: string
