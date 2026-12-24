@@ -34,13 +34,13 @@ beforeEach(() => {
         ? HttpResponse.json(operator)
         : new HttpResponse(null, { status: 403 }),
     ),
-    http.get(`${apiBaseUrl}/reports/dashboard/`, () => HttpResponse.json({
-      total_revenue: 250000,
-      total_expenses: 100000,
-      gross_profit: 150000,
-      net_profit: 150000,
-      outstanding_payables: 0,
-      outstanding_receivables: 0,
+    http.get(`${apiBaseUrl}/finance/dashboard-kpis/`, () => HttpResponse.json({
+      total_revenue: '250000',
+      total_expenses: '100000',
+      gross_profit: '150000',
+      net_profit: '150000',
+      outstanding_payables: '0',
+      outstanding_receivables: '0',
       total_orders: 3,
       monthly_revenue: [],
     })),

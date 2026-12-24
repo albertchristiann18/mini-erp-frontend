@@ -159,7 +159,6 @@ const SEALED_DOMAINS = [
     domain: 'sales',
     files: [
       'src/pages/sales/**/*.{ts,tsx}',
-      'src/hooks/sales/**/*.{ts,tsx}',
       'src/api/sales.ts',
       'src/types/sales.ts',
       'src/lib/salesKeys.ts',

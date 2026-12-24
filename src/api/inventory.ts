@@ -1,6 +1,6 @@
 import { http } from '../lib/http'
 import type { StockAdjustment } from '../types/inventory'
-import type { AvgSalesResult, Product, ProductVariant, ProductVariantStock, Warehouse, StockMovement, StockClosingRow, Category, PaginatedResponse, InventorySummaryResponse, Supplier, ProductSupplier, CompanyMarketplace, BusinessEntity, ProductBusinessEntity } from '../types/inventory'
+import type { AvgSalesResult, Product, ProductVariant, ProductVariantStock, Warehouse, StockMovement, StockClosingRow, Category, PaginatedResponse, InventorySummaryResponse, Supplier, ProductSupplier, CompanyMarketplace, BusinessEntity } from '../types/inventory'
 
 export const getCategories = (params?: Record<string, string | number>): Promise<PaginatedResponse<Category>> =>
   http.get<PaginatedResponse<Category>>('/category/', { params })
@@ -193,17 +193,6 @@ export const updateBusinessEntity = (id: string, data: Partial<{ name: string; m
 
 export const deleteBusinessEntity = (id: string): Promise<unknown> =>
   http.delete(`/business-entities/${id}/`)
-
-export const getProductBusinessEntities = (params?: Record<string, string | number>): Promise<PaginatedResponse<ProductBusinessEntity>> =>
-  http.get<PaginatedResponse<ProductBusinessEntity>>('/product-business-entities/', { params })
-
-export const attachBusinessEntity = (data: { product_id: string; business_entity_id: string }): Promise<{ id: string; product_id: string; business_entity_id: string; created: boolean }> =>
-  http.post<{ id: string; product_id: string; business_entity_id: string; created: boolean }>(
-    '/product-business-entities/', data
-  )
-
-export const detachBusinessEntity = (id: string): Promise<unknown> =>
-  http.delete(`/product-business-entities/${id}/`)
 
 export interface ReconcileRow {
   sku: string

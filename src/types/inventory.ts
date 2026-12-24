@@ -41,6 +41,7 @@ export interface Product {
   category: string
   category_id: string
   category_name: string
+  business_entity: string | null
   name: string
   sku_code: string
   description: string
@@ -226,18 +227,6 @@ export interface BusinessEntity {
   is_active: boolean
   cdate: string
   udate: string
-}
-
-export interface ProductBusinessEntity {
-  id: string
-  product_id: string
-  product_name: string
-  product_sku: string
-  business_entity_id: string
-  business_entity_name: string
-  marketplace_id: string
-  marketplace_name: string
-  cdate: string
 }
 
 export interface Supplier {

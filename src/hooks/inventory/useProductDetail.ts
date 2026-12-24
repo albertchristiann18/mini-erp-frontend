@@ -3,9 +3,8 @@
  *
  * Owns: the `id` param, all useInventory queries/mutations, the price-edit
  * state machine (editingPrices/editedPrices/isSavingPrices), the supplier-link
- * edit state (editingSupplierLinkId/editingSupplierLink), the attach-BE modal
- * state (showAttachModal/attachingId), and all derived values (variants/photos/
- * dims/activeVariants/marketplaceIds/assignments/attachedMarketplaceIds/availableBEs).
+ * edit state (editingSupplierLinkId/editingSupplierLink), and all derived values
+ * (variants/photos/dims/activeVariants/marketplaceIds).
  *
  * Components receive a view-model slice + callbacks — they never call api/ directly.
  */
@@ -16,10 +15,6 @@ import {
   useProduct,
   useSaveVariants,
   useProductSuppliers,
-  useProductBusinessEntities,
-  useAttachBusinessEntity,
-  useDetachBusinessEntity,
-  useBusinessEntities,
   useUpdateProductSupplier,
 } from '../api/inventory'
 import { useAuth } from '../../contexts/AuthContext'
@@ -69,19 +64,7 @@ export interface UseProductDetailResult {
   handleSaveSupplierLink: () => Promise<void>
   updateSupplierLinkMutation: ReturnType<typeof useUpdateProductSupplier>
 
-  // business entities
   productSuppliersData: ReturnType<typeof useProductSuppliers>['data']
-  assignments: ReturnType<typeof useProductBusinessEntities>['data'] extends { results: infer R } | undefined ? R : never[]
-  attachedMarketplaceIds: Set<string>
-  availableBEs: ReturnType<typeof useBusinessEntities>['data'] extends { results: infer R } | undefined ? R : never[]
-
-  // attach modal
-  showAttachModal: boolean
-  attachingId: string
-  setShowAttachModal: React.Dispatch<React.SetStateAction<boolean>>
-  setAttachingId: React.Dispatch<React.SetStateAction<string>>
-  attachMutation: ReturnType<typeof useAttachBusinessEntity>
-  detachMutation: ReturnType<typeof useDetachBusinessEntity>
 }
 
 // ─── Hook ─────────────────────────────────────────────────────────────────────
@@ -104,13 +87,9 @@ export function useProductDetail(): UseProductDetailResult {
   const productError = isError ? (productQueryError as unknown as ApiError) : null
 
   const { data: productSuppliersData } = useProductSuppliers(id!)
-  const { data: productBEData } = useProductBusinessEntities(id!)
-  const { data: allBEData } = useBusinessEntities({ page_size: 100, is_active: 'true' })
 
   // ── Mutations ─────────────────────────────────────────────────────────────
   const saveMutation = useSaveVariants(id!)
-  const attachMutation = useAttachBusinessEntity(id!)
-  const detachMutation = useDetachBusinessEntity(id!)
   const updateSupplierLinkMutation = useUpdateProductSupplier(id!)
 
   // ── Price-edit state ──────────────────────────────────────────────────────
@@ -122,10 +101,6 @@ export function useProductDetail(): UseProductDetailResult {
   const [editingSupplierLinkId, setEditingSupplierLinkId] = useState<string | null>(null)
   const [editingSupplierLink, setEditingSupplierLink] = useState('')
 
-  // ── Attach-BE modal state ─────────────────────────────────────────────────
-  const [showAttachModal, setShowAttachModal] = useState(false)
-  const [attachingId, setAttachingId] = useState('')
-
   // ── Derived values ────────────────────────────────────────────────────────
   const variants = product?.variants ?? []
   const photos = product?.photos ?? []
@@ -135,10 +110,6 @@ export function useProductDetail(): UseProductDetailResult {
   const marketplaceIds = [...new Set(
     variants.flatMap(v => (v.marketplace_listings ?? []).map((l: { marketplace_id: string }) => l.marketplace_id))
   )]
-
-  const assignments = productBEData?.results ?? []
-  const attachedMarketplaceIds = new Set(assignments.map(a => a.marketplace_id))
-  const availableBEs = (allBEData?.results ?? []).filter(be => be.is_active)
 
   // ── Price-edit handlers ───────────────────────────────────────────────────
   const handleStartEditPrices = () => {
@@ -230,15 +201,5 @@ export function useProductDetail(): UseProductDetailResult {
     updateSupplierLinkMutation,
 
     productSuppliersData,
-    assignments,
-    attachedMarketplaceIds,
-    availableBEs,
-
-    showAttachModal,
-    attachingId,
-    setShowAttachModal,
-    setAttachingId,
-    attachMutation,
-    detachMutation,
   }
 }

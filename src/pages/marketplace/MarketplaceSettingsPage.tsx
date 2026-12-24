@@ -7,28 +7,35 @@ import {
   useCreateMarketplaceConnection,
   useToggleMarketplaceConnection,
   useDeleteMarketplaceConnection,
+  useUpdateMarketplaceConnection,
 } from '../../hooks/api/useMarketplace'
+import { useFinanceScopeOptions } from '../../hooks/api/useRecap'
+import { channelName } from '../../hooks/finance/financePeriod'
 import type { MarketplacePlatform } from '../../types/marketplace'
 import { toast } from '../../lib/toast'
 import { cn } from '../../lib/utils'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { FormField } from '../../components/ui/form'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { Loading, ErrorState, Empty } from '../../components/ui/queryPrimitives'
 import { applyApiErrors, useResetOnOpen } from '../../lib/formHelpers'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from '../../components/ui/dialog'
 import { Pencil, Trash2 } from 'lucide-react'
-import type { ApiError } from '../../lib/errors'
+import { serverMessage, type ApiError } from '../../lib/errors'
 
-const schema = z.object({
+const createSchema = z.object({
   platform: z.enum(['SHOPEE', 'TIKTOK']),
   display_name: z.string().min(1, 'Display name is required'),
+  business_entity_id: z.string().min(1, 'Business entity is required'),
 })
-type FormValues = z.infer<typeof schema>
+// Renaming shows only the display name, so no other field may block it.
+const renameSchema = createSchema.extend({ business_entity_id: z.string() })
+type FormValues = z.infer<typeof createSchema>
 
-const defaultValues: FormValues = { platform: 'SHOPEE', display_name: '' }
+const defaultValues: FormValues = { platform: 'SHOPEE', display_name: '', business_entity_id: '' }
 
 export default function MarketplaceSettingsPage() {
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -38,16 +45,23 @@ export default function MarketplaceSettingsPage() {
   const { data, isLoading, isError, error, refetch } = useMarketplaceConnections()
   const createMutation = useCreateMarketplaceConnection()
   const toggleMutation = useToggleMarketplaceConnection()
+  const updateMutation = useUpdateMarketplaceConnection()
   const deleteMutation = useDeleteMarketplaceConnection()
+  const scopes = useFinanceScopeOptions()
+  const entities = scopes.data?.entities
+  const entityName = (id: string) => {
+    if (entities) return entities.find(e => e.id === id)?.name ?? '—'
+    return scopes.isError ? 'Business entity failed to load' : 'Loading business entity...'
+  }
 
   const form = useForm<FormValues>({
-    resolver: zodResolver(schema),
+    resolver: zodResolver(editId ? renameSchema : createSchema),
     defaultValues,
   })
   const { register, handleSubmit, watch, setValue, formState: { errors, isSubmitting } } = form
 
   useResetOnOpen(form, dialogOpen, editId
-    ? { platform: watch('platform'), display_name: watch('display_name') }
+    ? { ...defaultValues, display_name: watch('display_name') }
     : defaultValues)
 
   const openCreate = () => {
@@ -57,18 +71,20 @@ export default function MarketplaceSettingsPage() {
 
   const connections = data?.results ?? []
 
+  const saving = isSubmitting || createMutation.isPending || updateMutation.isPending
+
   const onSubmit = async (values: FormValues) => {
-    // Edit path: currently no update endpoint used — same as original (edit UI was no-op)
-    if (editId) return
     try {
-      await createMutation.mutateAsync(values)
-      toast.success('Marketplace connected')
+      if (editId) await updateMutation.mutateAsync({ id: editId, data: { display_name: values.display_name } })
+      else await createMutation.mutateAsync(values)
+      toast.success(editId ? 'Marketplace updated' : 'Marketplace connected')
       setDialogOpen(false)
     } catch (err) {
-      applyApiErrors(form, err as ApiError)
-      if (!(err as ApiError).fieldErrors) {
-        toast.error('Failed to connect marketplace')
-      }
+      const error = err as ApiError
+      applyApiErrors(form, error)
+      // Errors on fields the dialog does not show would otherwise vanish.
+      const shown = error.fieldErrors?.display_name || (!editId && error.fieldErrors?.business_entity_id)
+      if (!shown) toast.error(serverMessage(error))
     }
   }
 
@@ -106,7 +122,6 @@ export default function MarketplaceSettingsPage() {
                     className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors"
                     onClick={() => {
                       setEditId(connection.id)
-                      setValue('platform', connection.platform)
                       setValue('display_name', connection.display_name)
                       setDialogOpen(true)
                     }}
@@ -124,7 +139,8 @@ export default function MarketplaceSettingsPage() {
 
               <div>
                 <p className="text-lg font-semibold text-foreground">{connection.display_name}</p>
-                <p className="text-sm text-muted-foreground">{connection.platform === 'SHOPEE' ? 'Shopee' : 'TikTok'}</p>
+                <p className="text-sm text-muted-foreground">{channelName(connection.platform)}</p>
+                <p className="text-sm text-muted-foreground">{entityName(connection.business_entity_id)}</p>
               </div>
 
               <div className="flex items-center gap-3">
@@ -196,6 +212,32 @@ export default function MarketplaceSettingsPage() {
                 </div>
               </div>
             )}
+            {!editId && (
+              <FormField label="Business entity" error={errors.business_entity_id?.message} required>
+                {!entities ? (
+                  scopes.isError ? (
+                    <div className="flex items-center gap-2 text-sm text-destructive">
+                      <ErrorState compact error={scopes.error} onRetry={scopes.refetch} />
+                      Could not load business entities
+                    </div>
+                  ) : <p className="text-sm text-muted-foreground">Loading business entities...</p>
+                ) : entities.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No business entities yet. Set up a business entity first.</p>
+                ) : (
+                  <Select
+                    value={watch('business_entity_id')}
+                    onValueChange={value => { if (value) setValue('business_entity_id', value, { shouldValidate: true }) }}
+                  >
+                    <SelectTrigger aria-label="Business entity">
+                      <SelectValue placeholder="Select business entity..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {entities.map(e => <SelectItem key={e.id} value={e.id}>{e.name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                )}
+              </FormField>
+            )}
             <FormField label="Display Name" error={errors.display_name?.message} required>
               <Input
                 {...register('display_name')}
@@ -204,8 +246,8 @@ export default function MarketplaceSettingsPage() {
             </FormField>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
-              <Button type="submit" disabled={isSubmitting || createMutation.isPending}>
-                {isSubmitting || createMutation.isPending ? 'Connecting...' : editId ? 'Save' : 'Connect'}
+              <Button type="submit" disabled={saving}>
+                {saving ? (editId ? 'Saving...' : 'Connecting...') : editId ? 'Save' : 'Connect'}
               </Button>
             </DialogFooter>
           </form>

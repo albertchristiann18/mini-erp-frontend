@@ -82,3 +82,8 @@ export function normalizeError(error: unknown): ApiError {
 
   return { status, message: 'An unexpected error occurred.' }
 }
+
+/** The server's own words: field messages when DRF sent them, else the top-level message. */
+export function serverMessage(error: ApiError): string {
+  return Object.values(error.fieldErrors ?? {}).join(' ') || error.message
+}

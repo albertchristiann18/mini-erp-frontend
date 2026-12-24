@@ -1,5 +1,5 @@
 import { http } from '../lib/http'
-import type { SalesOrder, SalesReturn, ExcelImportPreviewResponse, ExcelImportConfirmResponse } from '../types/sales'
+import type { SalesOrder, SalesReturn } from '../types/sales'
 import type { PaginatedResponse } from '../types/inventory'
 
 export const getSalesOrders = (params?: Record<string, string | number>): Promise<PaginatedResponse<SalesOrder>> =>
@@ -22,31 +22,3 @@ export const cancelSalesOrder = (id: string): Promise<unknown> =>
 
 export const getReturns = (params?: Record<string, string | number>): Promise<PaginatedResponse<SalesReturn>> =>
   http.get<PaginatedResponse<SalesReturn>>('/sales-returns/', { params })
-
-export const previewSalesOrderExcelImport = (
-  file: File,
-  marketplaceId: string,
-  warehouseId: string,
-): Promise<ExcelImportPreviewResponse> => {
-  const form = new FormData()
-  form.append('file', file)
-  form.append('marketplace', marketplaceId)
-  form.append('warehouse', warehouseId)
-  return http.post<ExcelImportPreviewResponse>('/sales-orders/import-preview/', form)
-}
-
-export const confirmSalesOrderExcelImport = (
-  file: File,
-  marketplaceId: string,
-  warehouseId: string,
-  skuMappings: { shopee_sku: string; variant_id: string }[],
-  skipUnmatched: boolean,
-): Promise<ExcelImportConfirmResponse> => {
-  const form = new FormData()
-  form.append('file', file)
-  form.append('marketplace', marketplaceId)
-  form.append('warehouse', warehouseId)
-  form.append('sku_mappings', JSON.stringify(skuMappings))
-  form.append('skip_unmatched', String(skipUnmatched))
-  return http.post<ExcelImportConfirmResponse>('/sales-orders/import-confirm/', form)
-}

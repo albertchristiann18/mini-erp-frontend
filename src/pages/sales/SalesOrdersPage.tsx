@@ -81,7 +81,7 @@ export default function SalesOrdersPage() {
     return data.results.map(so => (
       <TableRow key={so.id}>
         <TableCell className="font-mono text-xs">{so.order_number}</TableCell>
-        <TableCell><PlatformBadge platform={so.source_platform ?? 'MANUAL'} /></TableCell>
+        <TableCell><PlatformBadge platform={so.platform} /></TableCell>
         <TableCell>—</TableCell>
         <TableCell><Badge variant={statusVariant[so.status]}>{so.status}</Badge></TableCell>
         <TableCell className="text-right">{formatIDR(so.net_revenue)}</TableCell>

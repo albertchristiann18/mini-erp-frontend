@@ -68,37 +68,14 @@ export interface Expense {
 }
 
 export interface DashboardKPIs {
-  total_revenue: number
-  total_expenses: number
-  gross_profit: number
-  net_profit: number
-  outstanding_payables: number
-  outstanding_receivables: number
+  total_revenue: `${number}`
+  total_expenses: `${number}`
+  gross_profit: `${number}`
+  net_profit: `${number}`
+  outstanding_payables: `${number}`
+  outstanding_receivables: `${number}`
   total_orders: number
-  monthly_revenue: Array<{ month: string; revenue: number; expenses: number }>
-}
-
-export interface IncomeStatement {
-  period: { start: string; end: string }
-  revenue: number
-  cogs: number
-  gross_profit: number
-  total_expenses: number
-  net_profit: number
-  expense_breakdown: Array<{ category__name: string; total_amount: number }>
-}
-
-export interface BalanceSheet {
-  as_of_date: string
-  assets: { cash: number; receivables: number; inventory_value: number; total: number }
-  liabilities: { payables: number; total: number }
-  equity: number
-}
-
-export interface CashFlow {
-  period: { start: string; end: string }
-  operating: { collections: number; payments: number; net: number }
-  net_cash_flow: number
+  monthly_revenue: Array<{ month: string; revenue: `${number}`; expenses: `${number}` }>
 }
 
 export interface ExpenseSummary {

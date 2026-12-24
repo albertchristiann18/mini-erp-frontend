@@ -12,8 +12,8 @@ import {
   VariantDetailTable,
   MarketplaceIntegration,
   SuppliersSection,
-  BusinessEntitiesSection,
 } from './ProductDetail'
+import { ProductEntitySection } from './ProductEntitySection'
 
 export default function ProductDetailPage() {
   const vm = useProductDetail()
@@ -74,18 +74,7 @@ export default function ProductDetailPage() {
         updateSupplierLinkIsPending={vm.updateSupplierLinkMutation.isPending}
       />
 
-      <BusinessEntitiesSection
-        assignments={vm.assignments}
-        availableBEs={vm.availableBEs}
-        attachedMarketplaceIds={vm.attachedMarketplaceIds}
-        isStaff={isStaff}
-        showAttachModal={vm.showAttachModal}
-        attachingId={vm.attachingId}
-        setShowAttachModal={vm.setShowAttachModal}
-        setAttachingId={vm.setAttachingId}
-        attachMutation={vm.attachMutation}
-        detachMutation={vm.detachMutation}
-      />
+      <ProductEntitySection productId={vm.id} entityId={vm.product.business_entity} />
     </div>
   )
 }

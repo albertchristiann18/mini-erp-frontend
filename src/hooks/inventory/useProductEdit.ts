@@ -2,7 +2,7 @@
  * useProductEdit — state machine for ProductEditPage.
  *
  * Owns: RHF form setup + submit logic, variant-rows state, dimension state,
- * suppliers/business-entities edit logic, photo state, derived values.
+ * suppliers edit logic, photo state, derived values.
  * Components receive a view-model slice + callbacks; they never touch api/ directly.
  */
 import { useState, useEffect } from 'react'
@@ -19,10 +19,6 @@ import {
   useCreateProductSupplier,
   useDeleteProductSupplier,
   useSuppliers,
-  useProductBusinessEntities,
-  useAttachBusinessEntity,
-  useDetachBusinessEntity,
-  useBusinessEntities,
   useSaveAnyVariants,
   useUploadAnyVariantPhoto,
   useUploadDimensionImage,
@@ -92,23 +88,12 @@ export function useProductEdit(): UseProductEditResult {
   const [newSupplierSelectedId, setNewSupplierSelectedId] = useState('')
   const [newSupplierLink, setNewSupplierLink] = useState('')
   const [supplierSearch, setSupplierSearch] = useState('')
-  const [showAttachBEModal, setShowAttachBEModal] = useState(false)
-  const [attachingBEId, setAttachingBEId] = useState('')
   const [showAttachSupplierModal, setShowAttachSupplierModal] = useState(false)
 
   const { data: productSuppliersData, isLoading: suppliersLoading } = useProductSuppliers(id ?? '')
   const createProductSupplierMutation = useCreateProductSupplier(id ?? '')
   const deleteProductSupplierMutation = useDeleteProductSupplier(id ?? '')
   const { data: suppliersData } = useSuppliers(supplierSearch ? { search: supplierSearch } : undefined)
-
-  const { data: productBEData } = useProductBusinessEntities(id ?? '')
-  const attachBEMutation = useAttachBusinessEntity(id ?? '')
-  const detachBEMutation = useDetachBusinessEntity(id ?? '')
-  const { data: allBEData } = useBusinessEntities({ page_size: 100, is_active: 'true' })
-
-  const assignments = productBEData?.results ?? []
-  const attachedMarketplaceIds = new Set(assignments.map(a => a.marketplace_id))
-  const availableBEs = (allBEData?.results ?? []).filter(be => be.is_active)
 
   useEffect(() => {
     if (product && isEditing) {
@@ -287,9 +272,6 @@ export function useProductEdit(): UseProductEditResult {
     newSupplierSelectedId, newSupplierLink, supplierSearch, showAttachSupplierModal,
     setNewSupplierSelectedId, setNewSupplierLink, setSupplierSearch, setShowAttachSupplierModal,
     createProductSupplierMutation, deleteProductSupplierMutation,
-    assignments, availableBEs, attachedMarketplaceIds,
-    showAttachBEModal, attachingBEId, setShowAttachBEModal, setAttachingBEId,
-    attachBEMutation, detachBEMutation,
     handleAddProductSupplier, handleRemoveRow, handleRowChange,
     handleDim1OptionsChange, handleDim2OptionsChange, handleAddVariasi,
     handleRemoveDim1, handleRemoveDim2, confirmRemoveDim, handleSwapConfirmed,

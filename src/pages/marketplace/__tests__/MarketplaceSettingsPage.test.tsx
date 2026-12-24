@@ -2,9 +2,9 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
-import { vi, it, expect } from 'vitest'
+import { beforeEach, vi, it, expect } from 'vitest'
 import { toast } from '../../../lib/toast'
-import { idleMutation, querySuccess } from '../../../test/queryHookFixtures'
+import { idleMutation, queryError, queryPending, querySuccess } from '../../../test/queryHookFixtures'
 import type { MarketplaceConnection } from '../../../types/marketplace'
 import MarketplaceSettingsPage from '../MarketplaceSettingsPage'
 
@@ -15,17 +15,28 @@ vi.mock('../../../hooks/api/useMarketplace', () => ({
   useCreateMarketplaceConnection: vi.fn(),
   useToggleMarketplaceConnection: vi.fn(),
   useDeleteMarketplaceConnection: vi.fn(),
+  useUpdateMarketplaceConnection: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
 }))
+
+vi.mock('../../../hooks/api/useRecap', () => ({ useFinanceScopeOptions: vi.fn() }))
+
+const scopeOptions = {
+  brands: [],
+  entities: [{ id: 'e1', name: 'North Seller', brand_id: 'b1' }, { id: 'e2', name: 'South Seller', brand_id: 'b1' }],
+}
+beforeEach(() => vi.mocked(useFinanceScopeOptions).mockReturnValue(querySuccess(scopeOptions)))
 
 import {
   useMarketplaceConnections,
   useCreateMarketplaceConnection,
   useToggleMarketplaceConnection,
   useDeleteMarketplaceConnection,
+  useUpdateMarketplaceConnection,
 } from '../../../hooks/api/useMarketplace'
+import { useFinanceScopeOptions } from '../../../hooks/api/useRecap'
 
 const mockConnections = [
-  { id: 'c1', company: 'co1', platform: 'SHOPEE' as const, display_name: 'My Shopee', is_active: true, shopee_shop: null, tiktok_shop: null, cdate: '', udate: '' },
+  { id: 'c1', company: 'co1', platform: 'SHOPEE' as const, display_name: 'My Shopee', is_active: true, business_entity_id: 'e1', shopee_seller_username: '', shopee_shop_id: null, tiktok_shop_id: null, cdate: '', udate: '' },
 ]
 
 const baseMutation = { mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }
@@ -37,6 +48,11 @@ function setupConnectionHooks(connections: MarketplaceConnection[]) {
   vi.mocked(useCreateMarketplaceConnection).mockReturnValue(idleMutation())
   vi.mocked(useToggleMarketplaceConnection).mockReturnValue(idleMutation())
   vi.mocked(useDeleteMarketplaceConnection).mockReturnValue(idleMutation())
+}
+
+async function chooseEntity(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(screen.getByRole('combobox', { name: 'Business entity' }))
+  await user.click(screen.getByRole('option', { name }))
 }
 
 function renderPage() {
@@ -147,6 +163,7 @@ it('preserves a rejected connection name and connects the selected platform afte
   const connect = within(dialog).getByRole('button', { name: 'Connect' })
   await user.click(within(dialog).getByRole('button', { name: 'TikTok' }))
   await user.type(name, 'Official Store')
+  await chooseEntity(user, 'South Seller')
   await user.click(connect)
 
   expect(await within(dialog).findByText('Name is already used')).toBeInTheDocument()
@@ -155,8 +172,8 @@ it('preserves a rejected connection name and connects the selected platform afte
   await user.type(name, 'TikTok Store')
   await user.click(connect)
 
-  expect(mutateAsync).toHaveBeenNthCalledWith(1, { platform: 'TIKTOK', display_name: 'Official Store' })
-  expect(mutateAsync).toHaveBeenNthCalledWith(2, { platform: 'TIKTOK', display_name: 'TikTok Store' })
+  expect(mutateAsync).toHaveBeenNthCalledWith(1, { platform: 'TIKTOK', display_name: 'Official Store', business_entity_id: 'e2' })
+  expect(mutateAsync).toHaveBeenNthCalledWith(2, { platform: 'TIKTOK', display_name: 'TikTok Store', business_entity_id: 'e2' })
   await waitFor(() => expect(dialog).not.toBeInTheDocument())
   expect(toast.success).toHaveBeenCalledWith('Marketplace connected')
 })
@@ -208,4 +225,101 @@ it('cancels disconnect without a request and keeps confirmation open when discon
   expect(mutate).toHaveBeenLastCalledWith('c1', expect.anything())
   await waitFor(() => expect(dialog).not.toBeInTheDocument())
   expect(toast.success).toHaveBeenCalledWith('Disconnected')
+})
+
+it('names the business entity of each channel', () => {
+  setupConnectionHooks(mockConnections)
+  renderPage()
+
+  expect(screen.getByText('North Seller')).toBeInTheDocument()
+})
+
+it('requires a business entity before connecting a channel', async () => {
+  const user = userEvent.setup()
+  setupConnectionHooks([])
+  const mutateAsync = vi.fn()
+  vi.mocked(useCreateMarketplaceConnection).mockReturnValue(idleMutation({ mutateAsync }))
+  renderPage()
+
+  await user.click(screen.getByRole('button', { name: 'Connect Marketplace' }))
+  await user.type(screen.getByRole('textbox'), 'Official Store')
+  await user.click(screen.getByRole('button', { name: 'Connect' }))
+
+  expect(await screen.findByText('Business entity is required')).toBeInTheDocument()
+  expect(mutateAsync).not.toHaveBeenCalled()
+})
+
+it.each(['SHOPEE', 'MANUAL'] as const)('renames a %s channel without changing anything else', async platform => {
+  const user = userEvent.setup()
+  setupConnectionHooks([{ ...mockConnections[0], platform }])
+  const mutateAsync = vi.fn().mockResolvedValue({})
+  vi.mocked(useUpdateMarketplaceConnection).mockReturnValue(idleMutation({ mutateAsync }))
+  renderPage()
+
+  const [edit] = screen.getAllByRole('button', { name: '' })
+  await user.click(edit)
+  const name = screen.getByRole('textbox')
+  await user.clear(name)
+  await user.type(name, 'Renamed')
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+
+  expect(mutateAsync).toHaveBeenCalledWith({ id: 'c1', data: { display_name: 'Renamed' } })
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+})
+
+it('toasts a rejection that belongs to no visible field', async () => {
+  const user = userEvent.setup()
+  setupConnectionHooks(mockConnections)
+  const mutateAsync = vi.fn().mockRejectedValue({ status: 400, message: 'Validation failed.', fieldErrors: { cash_account_id: 'Cash account must belong to the entity' } })
+  vi.mocked(useUpdateMarketplaceConnection).mockReturnValue(idleMutation({ mutateAsync }))
+  renderPage()
+
+  const [edit] = screen.getAllByRole('button', { name: '' })
+  await user.click(edit)
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Cash account must belong to the entity'))
+})
+
+it('renames a channel even when the hidden entity field would not validate', async () => {
+  const user = userEvent.setup()
+  setupConnectionHooks([{ ...mockConnections[0], business_entity_id: '' }])
+  const mutateAsync = vi.fn().mockResolvedValue({})
+  vi.mocked(useUpdateMarketplaceConnection).mockReturnValue(idleMutation({ mutateAsync }))
+  renderPage()
+
+  const [edit] = screen.getAllByRole('button', { name: '' })
+  await user.click(edit)
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+
+  await waitFor(() => expect(mutateAsync).toHaveBeenCalledWith({ id: 'c1', data: { display_name: 'My Shopee' } }))
+})
+
+const unavailable = { status: 503, message: 'Scopes unavailable' }
+
+it.each([
+  ['loading', () => queryPending<typeof scopeOptions>(), 'Loading business entity...'],
+  ['failed', () => queryError<typeof scopeOptions, typeof unavailable>(unavailable, vi.fn()), 'Business entity failed to load'],
+])('says on the channel card when the entity name is %s', (_state, result, text) => {
+  vi.mocked(useFinanceScopeOptions).mockReturnValue(result() as never)
+  setupConnectionHooks(mockConnections)
+  renderPage()
+
+  expect(screen.getByText(text)).toBeInTheDocument()
+})
+
+it.each([
+  ['loading', () => queryPending<typeof scopeOptions>(), 'Loading business entities...'],
+  ['empty', () => querySuccess({ brands: [], entities: [] }), 'No business entities yet. Set up a business entity first.'],
+  ['failed', () => queryError<typeof scopeOptions, typeof unavailable>(unavailable, vi.fn()), 'Could not load business entities'],
+])('explains a %s entity list on create', async (_state, result, text) => {
+  vi.mocked(useFinanceScopeOptions).mockReturnValue(result() as never)
+  setupConnectionHooks([])
+  renderPage()
+
+  await userEvent.click(screen.getByRole('button', { name: 'Connect Marketplace' }))
+
+  const dialog = within(screen.getByRole('dialog'))
+  expect(dialog.getByText(text)).toBeInTheDocument()
+  expect(dialog.queryByRole('combobox')).not.toBeInTheDocument()
 })

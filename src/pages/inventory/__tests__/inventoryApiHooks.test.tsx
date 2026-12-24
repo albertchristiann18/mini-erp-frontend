@@ -2,8 +2,8 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import {
-  useAttachBusinessEntity, useBusinessEntities, useCreateBusinessEntity, useDeleteBusinessEntity,
-  useDetachBusinessEntity, useProductBusinessEntities, useUpdateBusinessEntity,
+  useBusinessEntities, useCreateBusinessEntity, useDeleteBusinessEntity,
+  useUpdateBusinessEntity,
 } from '../../../hooks/api/inventory/businessEntities'
 import { useCategories, useCreateCategory, useDeleteCategory, useUpdateCategory } from '../../../hooks/api/inventory/categories'
 import {
@@ -160,44 +160,6 @@ describe('inventory API hooks', () => {
       { product_id: 'product-4', supplier_id: 'supplier-2' }, { supplier_link: 'https://example.test/fabric' },
     ])
     expect(queries).toEqual(['product-4', 'product-4', 'product-4', 'product-4'])
-  })
-
-  it('refreshes the selected product assignments when a business entity is attached or detached', async () => {
-    const assignment = { id: 'assignment-2', product_id: 'product-4', business_entity_id: 'entity-3' }
-    let assignments: typeof assignment[] = []
-    let body: unknown
-    const queries: (string | null)[] = []
-    const endpoint = `${apiBaseUrl}/product-business-entities/`
-    server.use(
-      http.get(endpoint, ({ request }) => {
-        queries.push(new URL(request.url).searchParams.get('product_id'))
-        return HttpResponse.json(pageOf(assignments))
-      }),
-      http.post(endpoint, async ({ request }) => {
-        body = await request.json()
-        assignments = [assignment]
-        return HttpResponse.json({ ...assignment, created: true }, { status: 201 })
-      }),
-      http.delete(`${endpoint}assignment-2/`, () => {
-        assignments = []
-        return new HttpResponse(null, { status: 204 })
-      }),
-    )
-    const { result } = renderHook(() => ({
-      assignments: useProductBusinessEntities('product-4'),
-      attach: useAttachBusinessEntity('product-4'),
-      detach: useDetachBusinessEntity('product-4'),
-    }), { wrapper: createQueryWrapper() })
-
-    await waitFor(() => expect(result.current.assignments.data?.results).toEqual([]))
-    await act(async () => {
-      await expect(result.current.attach.mutateAsync('entity-3')).resolves.toMatchObject({ created: true })
-    })
-    await waitFor(() => expect(result.current.assignments.data?.results).toEqual([assignment]))
-    await act(async () => { await result.current.detach.mutateAsync('assignment-2') })
-    await waitFor(() => expect(result.current.assignments.data?.results).toEqual([]))
-    expect(body).toEqual({ product_id: 'product-4', business_entity_id: 'entity-3' })
-    expect(queries).toEqual(['product-4', 'product-4', 'product-4'])
   })
 
   it('reloads the marketplace entity list after creating, renaming, and removing a store', async () => {
