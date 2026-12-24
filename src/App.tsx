@@ -7,6 +7,7 @@ import { Toaster } from './components/ui/toaster'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { AppLayout } from './components/layout/AppLayout'
 import LoginPage from './pages/auth/LoginPage'
+import type { ApiError } from './lib/errors'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -14,7 +15,12 @@ const queryClient = new QueryClient({
     // Override per-hook for specific tiers:
     //   volatile (stock, dashboard aggregates): staleTime: 0 or a short interval
     //   reference (categories, warehouses, suppliers): staleTime: 1000 * 60 * 5 (5min)
-    queries: { staleTime: 1000 * 60, gcTime: 1000 * 60 * 5 },
+    queries: {
+      staleTime: 1000 * 60,
+      gcTime: 1000 * 60 * 5,
+      // 409 is a deliberate refusal; anything else keeps the library default of 3 retries.
+      retry: (failureCount, error) => (error as Partial<ApiError>).status !== 409 && failureCount < 3,
+    },
   },
 })
 

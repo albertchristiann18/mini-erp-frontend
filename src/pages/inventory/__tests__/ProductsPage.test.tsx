@@ -168,3 +168,10 @@ it('changing category resets page to 1', async () => {
     expect(lastCall[0]).toBe(1)
   })
 })
+
+it('says when there are no products', () => {
+  setupMocks()
+  renderPage()
+
+  expect(screen.getByRole('cell', { name: 'No products found' })).toBeInTheDocument()
+})

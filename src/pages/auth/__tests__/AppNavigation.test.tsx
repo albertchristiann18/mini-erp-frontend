@@ -127,3 +127,21 @@ it('restores a session, follows sidebar navigation, and protects routes again af
   expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument()
   expect(screen.queryByRole('navigation')).toBeNull()
 })
+
+it('prompts for openings at once, without repeating a refused report request', async () => {
+  window.history.replaceState(null, '', '/finance/reports/pnl-performance?scope=entity:entity-1&from=2025-03&to=2026-02')
+  localStorage.setItem('tokens', JSON.stringify(tokens))
+  let requests = 0
+  server.use(
+    http.get(`${apiBaseUrl}/finance/scopes/`, () => HttpResponse.json({ brands: [], entities: [] })),
+    http.get(`${apiBaseUrl}/finance/cutoff/`, () => HttpResponse.json({ cutoff_day: 25, cutoff_time: '22:00:00' })),
+    http.get(`${apiBaseUrl}/finance/reports/pnl-performance/`, () => {
+      requests += 1
+      return HttpResponse.json({ code: 'openings_required' }, { status: 409 })
+    }),
+  )
+  render(<App />)
+
+  expect(await screen.findByRole('link', { name: 'Set up openings' })).toBeInTheDocument()
+  expect(requests).toBe(1)
+})

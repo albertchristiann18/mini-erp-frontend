@@ -31,11 +31,14 @@ vi.mock('../../../hooks/api/inventory', () => ({
 // The entity selector has its own tests in ProductEntity.test.tsx.
 vi.mock('../ProductEntitySection', () => ({ ProductEntitySection: () => null }))
 
+const mockNavigate = vi.hoisted(() => vi.fn())
+
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual('react-router-dom')
   return {
     ...actual,
     useParams: vi.fn(),
+    useNavigate: () => mockNavigate,
   }
 })
 
@@ -237,8 +240,9 @@ it('creates a product and saves the variant generated from its category and opti
 
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Product created'))
   expect(createMutateAsync).toHaveBeenCalledWith(expect.objectContaining({
-    name: 'New Product', category: 'cat1', dim1_key: 'Color', dim1_options: ['Red'],
+    name: 'New Product', category_id: 'cat1', dim1_key: 'Color', dim1_options: ['Red'],
   }))
+  expect(createMutateAsync.mock.calls[0][0]).not.toHaveProperty('category')
   expect(saveAnyMutateAsync).toHaveBeenCalledWith({
     productId: 'new-id',
     data: {
@@ -522,4 +526,44 @@ it('onSubmit sends dim1_key and dim1_options in product PATCH', async () => {
       data: expect.objectContaining({ dim1_key: 'Warna', dim1_options: ['White', 'Pink'] }),
     }))
   })
+})
+
+it('asks for a category when a new product is saved without one', async () => {
+  vi.mocked(useParams).mockReturnValue({})
+  vi.mocked(useProduct).mockReturnValue(hookResult(undefined))
+  vi.mocked(useCategories).mockReturnValue(hookResult(mockCategories))
+  vi.mocked(useCreateProduct).mockReturnValue(mutationMock())
+  vi.mocked(useUpdateProduct).mockReturnValue(mutationMock())
+  vi.mocked(useSaveVariants).mockReturnValue(mutationMock())
+  renderPage()
+
+  expect(screen.getByRole('combobox')).toHaveTextContent('Select category')
+  await userEvent.click(screen.getByRole('button', { name: 'Create Product' }))
+
+  expect(await screen.findByText('Category is required')).toBeInTheDocument()
+})
+
+it('keeps the default variant when a new product has no variations', async () => {
+  const createProduct = vi.fn().mockResolvedValue({ id: 'new-id' })
+  const saveVariants = vi.fn()
+  vi.mocked(useParams).mockReturnValue({})
+  vi.mocked(useProduct).mockReturnValue(hookResult(undefined))
+  vi.mocked(useCategories).mockReturnValue(hookResult(mockCategories))
+  vi.mocked(useCreateProduct).mockReturnValue(mutationMock({ mutateAsync: createProduct }))
+  vi.mocked(useUpdateProduct).mockReturnValue(mutationMock())
+  vi.mocked(useSaveVariants).mockReturnValue(mutationMock())
+  vi.mocked(useSaveAnyVariants).mockReturnValue(mutationMock({ mutateAsync: saveVariants }))
+  renderPage()
+
+  await userEvent.type(screen.getByPlaceholderText(/enter product name/i), 'Plain Product')
+  await userEvent.click(screen.getByRole('combobox'))
+  await userEvent.click(await screen.findByRole('option', { name: /category 1/i }))
+  await userEvent.type(screen.getByPlaceholderText(/min 25 characters/i), 'A plain product with no variations at all')
+  for (const input of screen.getAllByRole('spinbutton')) await userEvent.type(input, '1')
+  await userEvent.click(screen.getByRole('button', { name: 'Create Product' }))
+
+  await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/inventory/products/new-id'))
+  expect(createProduct).toHaveBeenCalled()
+  expect(saveVariants).not.toHaveBeenCalled()
+  expect(toast.success).toHaveBeenCalledWith('Product created')
 })

@@ -1,21 +1,21 @@
 import { useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { Pagination } from '../../components/Pagination'
 import { Button } from '../../components/ui/button'
-import { Empty, ErrorState, Loading, QueryState } from '../../components/ui/queryPrimitives'
+import { ErrorState, Loading, QueryState } from '../../components/ui/queryPrimitives'
 import { useAuth } from '../../contexts/AuthContext'
 import { useFinanceCashAccounts, useFinanceOpenings, useFinanceSubcategories, useRecap } from '../../hooks/api/useRecap'
 import { useHeldShopeeOrders } from '../../hooks/api/useShopeeUploads'
 import { useRecapFilters } from '../../hooks/finance/useRecapFilters'
 import type { RecapRow } from '../../types/finance'
 import { FinanceReportHeader } from './FinanceReportHeader'
+import { OpeningsPrompt } from './OpeningsPrompt'
 import { RecapFilterBar } from './RecapFilters'
 import { RecapForm } from './RecapForm'
 import { RecapTable } from './RecapTable'
 
 export default function RecapPage() {
   const { filters, updateFilter, scopes, cutoff, registerReady: ready } = useRecapFilters()
-  const [search] = useSearchParams()
   const { user } = useAuth()
   const canUpload = user?.role === 'admin' || user?.role === 'finance'
   const held = useHeldShopeeOrders(canUpload)
@@ -39,8 +39,6 @@ export default function RecapPage() {
   const isLoading = referenceQueries.some(query => query.isLoading)
   const needsOpenings = openings.data?.has_openings === false || recap.error?.status === 409
   const setupEntity = entity || filters.entity || accounts.find(option => option.id === account)?.business_entity_id
-  const setupSearch = new URLSearchParams(search)
-  if (setupEntity) setupSearch.set('entity', setupEntity)
   const scopeOptions = scopes.data
   const context = `${filters.scope}:${filters.period}`
   const canWrite = (user?.role === 'admin' || user?.role === 'finance') && openings.data?.has_openings
@@ -79,15 +77,7 @@ export default function RecapPage() {
             onChange={(key, value) => updateFilter(key, value, key === 'entity' && !!filters.account && (!account || (!!value && accounts.find(option => option.id === account)?.business_entity_id !== value)))}
           />
           {needsOpenings ? (
-            <div className="grid justify-items-center gap-2 py-12">
-              {setupEntity ? (
-                <Button asChild variant="outline">
-                  <Link to={{ pathname: '/finance/openings', search: setupSearch.toString() }}>
-                    Set up openings
-                  </Link>
-                </Button>
-              ) : <Empty message="Select a business entity to set up openings." />}
-            </div>
+            <OpeningsPrompt entity={setupEntity} />
           ) : (
             <QueryState query={recap}>
               {listing => (
