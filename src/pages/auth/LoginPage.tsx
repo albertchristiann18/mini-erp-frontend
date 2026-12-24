@@ -6,6 +6,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import { Input } from '../../components/ui/input'
 import { Button } from '../../components/ui/button'
 import { useState } from 'react'
+import type { ApiError } from '../../lib/errors'
 
 const schema = z.object({
   username: z.string().min(1, 'Username is required'),
@@ -29,8 +30,9 @@ export default function LoginPage() {
     try {
       await login(values.username, values.password)
       navigate('/', { replace: true })
-    } catch {
-      setError('Invalid username or password')
+    } catch (e) {
+      const apiError = e as ApiError
+      setError(apiError.status === 0 ? apiError.message : 'Invalid username or password')
     }
   }
 
