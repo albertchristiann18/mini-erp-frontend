@@ -255,6 +255,39 @@ describe('creating an order', () => {
     expect(createMutateAsync).not.toHaveBeenCalled()
   })
 
+  const lateFields = {
+    invoice_number: 'INV-1', invoice_date: '2026-01-02', delivery_order_number: 'DO-1', delivery_date: '2026-01-03',
+    forecast_delivery_date: '2026-01-04', weight: '0', cbm: '1.5', shipping_fee_per_cbm: '200000',
+    forecast_cbm: '2', forecast_shipping_fee_per_cbm: '100000',
+  }
+
+  it('sends every filled header field, keeping a typed zero', async () => {
+    const { result, createMutateAsync } = renderDetailHook(undefined, true)
+    act(() => {
+      result.current.setHeaderField('warehouse_id', 'warehouse-1')
+      for (const [field, value] of Object.entries(lateFields)) result.current.setHeaderField(field, value)
+      result.current.handleAddItemFromModal([draftItem])
+    })
+    await act(async () => result.current.handleCreate())
+    expect(createMutateAsync).toHaveBeenCalledWith({
+      warehouse_id: 'warehouse-1', ...lateFields,
+      weight: 0, cbm: 1.5, shipping_fee_per_cbm: 200000, forecast_cbm: 2, forecast_shipping_fee_per_cbm: 100000,
+      order_details: [{ product_variant_id: 'variant-2', ordered_qty: 3, unit_price_foreign: 25.5 }],
+    })
+  })
+
+  it('does not send header fields that were cleared', async () => {
+    const { result, createMutateAsync } = renderDetailHook(undefined, true)
+    act(() => {
+      result.current.setHeaderField('warehouse_id', 'warehouse-1')
+      for (const [field, value] of Object.entries(lateFields)) result.current.setHeaderField(field, value)
+      for (const field of Object.keys(lateFields)) result.current.setHeaderField(field, '')
+      result.current.handleAddItemFromModal([draftItem])
+    })
+    await act(async () => result.current.handleCreate())
+    expect(Object.keys(createMutateAsync.mock.calls[0][0])).toEqual(['warehouse_id', 'order_details'])
+  })
+
   it('saves corrected header and discount values after the server rejects the exchange rate', async () => {
     const { result, createMutateAsync } = renderDetailHook(undefined, true)
     createMutateAsync.mockRejectedValueOnce({
@@ -279,7 +312,7 @@ describe('creating an order', () => {
     await act(async () => result.current.handleCreate())
     expect(createMutateAsync).toHaveBeenLastCalledWith({
       warehouse_id: 'warehouse-1', supplier_id: 'supplier-1', currency: 'USD', exchange_rate: 16000,
-      delivery_fee: 5, note: 'Keep boxes upright',
+      delivery_fee: 5, note: 'Keep boxes upright', has_discount: true,
       order_details: [{
         product_variant_id: 'variant-2', ordered_qty: 3, unit_price_foreign: 25.5, discounted_unit_price_foreign: 20.25,
       }],

@@ -204,11 +204,12 @@ export function usePurchaseOrderDetail({
       errors.push(`Every order item needs ${describeMissingNewItemFields(newItems)}`)
     }
     if (errors.length > 0) { setValidationErrors(errors); return }
-    const payload: Record<string, unknown> = { warehouse_id: headerValues.warehouse_id }
+    const payload: Record<string, unknown> = { warehouse_id: headerValues.warehouse_id, ...(hasDiscount && { has_discount: true }) }
     const OPTIONAL = ['currency', 'exchange_rate', 'supplier_id', 'supplier_name', 'buying_entity_id', 'forwarder_name',
       'shop_services', 'commission_fee_pct', 'delivery_fee', 'forecast_delivery_date',
-      'forecast_cbm', 'forecast_shipping_fee_per_cbm', 'note']
-    const NUMERIC = ['exchange_rate', 'commission_fee_pct', 'delivery_fee', 'forecast_cbm', 'forecast_shipping_fee_per_cbm']
+      'forecast_cbm', 'forecast_shipping_fee_per_cbm', 'note',
+      'invoice_number', 'invoice_date', 'delivery_order_number', 'delivery_date', 'weight', 'cbm', 'shipping_fee_per_cbm']
+    const NUMERIC = ['exchange_rate', 'commission_fee_pct', 'delivery_fee', 'forecast_cbm', 'forecast_shipping_fee_per_cbm', 'weight', 'cbm', 'shipping_fee_per_cbm']
     for (const field of OPTIONAL) {
       const val = headerValues[field]
       if (val != null && val !== '') payload[field] = NUMERIC.includes(field) ? Number(val) : val
