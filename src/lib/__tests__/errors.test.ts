@@ -102,4 +102,12 @@ describe('normalizeError', () => {
       code: 'permission_denied',
     })
   })
+
+  it('reads the message out of nested list errors, skipping the rows that passed', () => {
+    const axiosError = {
+      response: { status: 400, data: { items: [{}, { quantity: ['A valid integer is required.'] }] } },
+    }
+
+    expect(normalizeError(axiosError).fieldErrors).toEqual({ items: 'A valid integer is required.' })
+  })
 })

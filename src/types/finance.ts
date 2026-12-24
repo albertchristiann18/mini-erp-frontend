@@ -16,14 +16,14 @@ export interface AccountsPayable {
   id: string
   company: string
   purchase_order: string
-  purchase_order_number: string
-  supplier_name: string
+  po_number: string
+  supplier_name: string | null
   total_amount: number
   paid_amount: number
   remaining_amount: number
   status: APStatus
   due_date: string | null
-  payment_records: PaymentRecord[]
+  payments: PaymentRecord[]
   cdate: string
   udate: string
 }

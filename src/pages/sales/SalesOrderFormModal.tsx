@@ -10,17 +10,18 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { useWarehouses, useProductVariants } from '../../hooks/api/inventory'
 import { useCreateSalesOrder } from '../../hooks/api/useSales'
 import { toast } from '../../lib/toast'
+import { applyApiErrors } from '../../lib/formHelpers'
+import { serverMessage, type ApiError } from '../../lib/errors'
 
 const itemSchema = z.object({
-  product_variant: z.string().min(1, 'Variant required'),
+  product_variant_id: z.string().min(1, 'Variant required'),
   quantity: z.number().min(1, 'Min 1'),
   selling_price: z.number().min(0),
-  marketplace_fee: z.number().min(0),
+  commission_fee: z.number().min(0),
 })
 
 const schema = z.object({
-  warehouse: z.string().min(1, 'Warehouse is required'),
-  channel: z.string().min(1, 'Channel is required'),
+  warehouse_id: z.string().min(1, 'Warehouse is required'),
   items: z.array(itemSchema).min(1, 'At least one item required'),
 })
 type FormValues = z.infer<typeof schema>
@@ -30,17 +31,16 @@ interface Props {
   onClose: () => void
 }
 
-const CHANNELS = ['SHOPEE', 'TOKOPEDIA', 'LAZADA', 'TIKTOK', 'DIRECT']
-
 export function SalesOrderFormModal({ open, onClose }: Props) {
   const { data: warehousesData } = useWarehouses()
   const { data: variantsData } = useProductVariants()
   const createMutation = useCreateSalesOrder()
 
-  const { register, handleSubmit, reset, setValue, watch, control, formState: { errors, isSubmitting } } = useForm<FormValues>({
+  const form = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { channel: 'DIRECT', items: [{ product_variant: '', quantity: 1, selling_price: 0, marketplace_fee: 0 }] },
+    defaultValues: { items: [{ product_variant_id: '', quantity: 1, selling_price: 0, commission_fee: 0 }] },
   })
+  const { register, handleSubmit, reset, setValue, watch, control, formState: { errors, isSubmitting } } = form
 
   const { fields, append, remove } = useFieldArray({ control, name: 'items' })
 
@@ -48,11 +48,15 @@ export function SalesOrderFormModal({ open, onClose }: Props) {
 
   const onSubmit = async (values: FormValues) => {
     try {
-      await createMutation.mutateAsync(values)
+      await createMutation.mutateAsync({ ...values, order_date: new Date().toISOString() })
       toast.success('Sales order created')
       handleClose()
-    } catch {
-      toast.error('Failed to create sales order')
+    } catch (err) {
+      const error = err as ApiError
+      applyApiErrors(form, error)
+      // Only the warehouse error has a field to show it; anything else would otherwise vanish.
+      const rejected = Object.keys(error.fieldErrors ?? {})
+      if (rejected.join() !== 'warehouse_id') toast.error(serverMessage(error))
     }
   }
 
@@ -66,46 +70,33 @@ export function SalesOrderFormModal({ open, onClose }: Props) {
           <DialogTitle>New Sales Order</DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <FormField label="Warehouse" error={errors.warehouse?.message} required>
-              <Select
-                value={watch('warehouse')}
-                onValueChange={(v) => setValue('warehouse', v, { shouldValidate: true })}
-              >
-                <SelectTrigger><SelectValue placeholder="Select warehouse" /></SelectTrigger>
-                <SelectContent>
-                  {warehouses.map(w => (
-                    <SelectItem key={w.id} value={w.id}>{w.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </FormField>
-            <FormField label="Channel" error={errors.channel?.message} required>
-              <Select
-                value={watch('channel')}
-                onValueChange={(v) => setValue('channel', v, { shouldValidate: true })}
-              >
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {CHANNELS.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </FormField>
-          </div>
+          <FormField label="Warehouse" error={errors.warehouse_id?.message} required>
+            <Select
+              value={watch('warehouse_id')}
+              onValueChange={(v) => setValue('warehouse_id', v, { shouldValidate: true })}
+            >
+              <SelectTrigger><SelectValue placeholder="Select warehouse" /></SelectTrigger>
+              <SelectContent>
+                {warehouses.map(w => (
+                  <SelectItem key={w.id} value={w.id}>{w.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </FormField>
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <p className="text-sm font-medium text-foreground">Order Items</p>
-              <Button type="button" variant="outline" size="sm" onClick={() => append({ product_variant: '', quantity: 1, selling_price: 0, marketplace_fee: 0 })}>
+              <Button type="button" variant="outline" size="sm" onClick={() => append({ product_variant_id: '', quantity: 1, selling_price: 0, commission_fee: 0 })}>
                 <Plus className="h-3 w-3 mr-1" /> Add Item
               </Button>
             </div>
             {fields.map((field, i) => (
               <div key={field.id} className="grid grid-cols-[1fr_60px_100px_80px_32px] gap-2 items-end">
-                <FormField label={i === 0 ? 'Variant' : ''} error={errors.items?.[i]?.product_variant?.message}>
+                <FormField label={i === 0 ? 'Variant' : ''} error={errors.items?.[i]?.product_variant_id?.message}>
                   <Select
-                    value={watch(`items.${i}.product_variant`)}
-                    onValueChange={(v) => setValue(`items.${i}.product_variant`, v, { shouldValidate: true })}
+                    value={watch(`items.${i}.product_variant_id`)}
+                    onValueChange={(v) => setValue(`items.${i}.product_variant_id`, v, { shouldValidate: true })}
                   >
                     <SelectTrigger><SelectValue placeholder="Select variant" /></SelectTrigger>
                     <SelectContent>
@@ -121,8 +112,8 @@ export function SalesOrderFormModal({ open, onClose }: Props) {
                 <FormField label={i === 0 ? 'Sell Price' : ''} error={errors.items?.[i]?.selling_price?.message}>
                   <Input type="number" {...register(`items.${i}.selling_price`, { valueAsNumber: true })} />
                 </FormField>
-                <FormField label={i === 0 ? 'Mkt Fee' : ''} error={errors.items?.[i]?.marketplace_fee?.message}>
-                  <Input type="number" {...register(`items.${i}.marketplace_fee`, { valueAsNumber: true })} />
+                <FormField label={i === 0 ? 'Mkt Fee' : ''} error={errors.items?.[i]?.commission_fee?.message}>
+                  <Input type="number" {...register(`items.${i}.commission_fee`, { valueAsNumber: true })} />
                 </FormField>
                 <Button type="button" variant="ghost" size="icon" onClick={() => remove(i)} className="text-red-500 hover:text-red-600 self-end">
                   <Trash2 className="h-4 w-4" />

@@ -1,9 +1,9 @@
-export type MarketplacePlatform = 'SHOPEE' | 'TIKTOK'
+export type MarketplacePlatform = 'SHOPEE' | 'TIKTOK' | 'MANUAL'
 
 export interface MarketplaceConnection {
   id: string
   company: string
-  platform: MarketplacePlatform | 'MANUAL'
+  platform: MarketplacePlatform
   display_name: string
   is_active: boolean
   business_entity_id: string

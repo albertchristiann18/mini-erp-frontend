@@ -18,8 +18,8 @@ function page<T>(results: T[]) {
 
 it('refreshes the order list as an order is created, confirmed and cancelled', async () => {
   const newOrder = {
-    warehouse: 'warehouse-1', channel: 'DIRECT',
-    items: [{ product_variant: 'variant-1', quantity: 2, selling_price: 12500, marketplace_fee: 0 }],
+    warehouse_id: 'warehouse-1', order_date: '2026-03-01T02:30:00.000Z',
+    items: [{ product_variant_id: 'variant-1', quantity: 2, selling_price: 12500, commission_fee: 0 }],
   }
   const pending: SalesOrder = { ...salesOrderFixture, id: 'order-1', status: 'PENDING' }
   const confirmed: SalesOrder = { ...pending, status: 'CONFIRMED' }
@@ -59,6 +59,18 @@ it('refreshes the order list as an order is created, confirmed and cancelled', a
 
   await act(async () => { await result.current.cancel.mutateAsync('order-1') })
   await waitFor(() => expect(result.current.orders.data?.results).toEqual([cancelled]))
+})
+
+it('returns every order when the sale is split across business entities', async () => {
+  const reply = { orders: [salesOrderFixture, { ...salesOrderFixture, id: 'o2' }] }
+  server.use(http.post(`${apiBaseUrl}/sales-orders/`, () => HttpResponse.json(reply, { status: 201 })))
+  const { result } = renderHook(() => useCreateSalesOrder(), { wrapper: createQueryWrapper() })
+
+  await act(async () => {
+    await expect(result.current.mutateAsync({
+      warehouse_id: 'warehouse-1', order_date: '2026-03-01T02:30:00.000Z', items: [],
+    })).resolves.toEqual(reply)
+  })
 })
 
 it('loads the selected order and exposes a rejected cancellation', async () => {
