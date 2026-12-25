@@ -103,6 +103,23 @@ describe('normalizeError', () => {
     })
   })
 
+  it('keeps the code and ids of a duplicate order number rejection', () => {
+    const data = { code: 'duplicate_order_number', order_id: 'o9', order_number: 'SO-0009' }
+
+    expect(normalizeError({ response: { status: 409, data } })).toEqual({
+      status: 409,
+      message: 'Validation failed.',
+      code: 'duplicate_order_number',
+      fieldErrors: { order_id: 'o9', order_number: 'SO-0009' },
+    })
+  })
+
+  it('keeps a code sent on its own', () => {
+    expect(normalizeError({ response: { status: 409, data: { code: 'duplicate_order_number' } } })).toEqual({
+      status: 409, message: 'An unexpected error occurred.', code: 'duplicate_order_number',
+    })
+  })
+
   it('reads the message out of nested list errors, skipping the rows that passed', () => {
     const axiosError = {
       response: { status: 400, data: { items: [{}, { quantity: ['A valid integer is required.'] }] } },

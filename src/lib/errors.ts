@@ -84,11 +84,12 @@ export function normalizeError(error: unknown): ApiError {
       hasFieldErrors = true
     }
   }
+  const code = typeof body.code === 'string' ? { code: body.code } : {}
   if (hasFieldErrors) {
-    return { status, message: 'Validation failed.', fieldErrors }
+    return { status, message: 'Validation failed.', fieldErrors, ...code }
   }
 
-  return { status, message: UNEXPECTED_ERROR }
+  return { status, message: UNEXPECTED_ERROR, ...code }
 }
 
 /** The server's own words: field messages when DRF sent them, else the top-level message. */

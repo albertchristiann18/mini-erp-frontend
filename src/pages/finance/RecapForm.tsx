@@ -9,6 +9,7 @@ import { Input } from '../../components/ui/input'
 import { useCreateFinanceSubcategory, useSaveRecap } from '../../hooks/api/useRecap'
 import type { ApiError } from '../../lib/errors'
 import { applyApiErrors } from '../../lib/formHelpers'
+import { wibLocalTime, wibInstant } from '../../lib/wibTime'
 import type { FinanceCashAccount, FinanceSubcategory, RecapListing, RecapRow, RecapWrite } from '../../types/finance'
 import { categoryOptions, directionOptions, manualDirections } from './recapOptions'
 
@@ -53,10 +54,6 @@ function RecapSelect({ label, ...props }: RecapSelectProps) {
   )
 }
 
-function localTime(instant: string): string {
-  return new Date(Date.parse(instant) + 7 * 60 * 60 * 1000).toISOString().slice(0, 23)
-}
-
 export function RecapForm({ row, period, accounts, subcategories, onClose }: RecapFormProps) {
   const save = useSaveRecap()
   const createSubcategory = useCreateFinanceSubcategory()
@@ -65,13 +62,13 @@ export function RecapForm({ row, period, accounts, subcategories, onClose }: Rec
   const [newSubcategory, setNewSubcategory] = useState<FinanceSubcategory>()
   const [saveError, setSaveError] = useState('')
   const transferEdit = row?.category === 'TRANSFER'
-  const originalMoment = row ? localTime(row.occurred_at) : ''
+  const originalMoment = row ? wibLocalTime(row.occurred_at) : ''
   const form = useForm<RecapFields>({
     resolver: zodResolver(formSchema.superRefine((values, context) => {
       if (values.category === 'TRANSFER' && !transferEdit && (!values.to_account || values.to_account === values.cash_account)) {
         context.addIssue({ code: 'custom', path: ['to_account'], message: 'Select another account in this entity.' })
       }
-      const moment = Date.parse(`${values.occurred_at}+07:00`)
+      const moment = Date.parse(wibInstant(values.occurred_at))
       if (moment <= Date.parse(period.start) || moment > Date.parse(period.end)) {
         context.addIssue({
           code: 'custom', path: ['occurred_at'], message: 'Choose a date and time inside the selected period.',
@@ -114,9 +111,9 @@ export function RecapForm({ row, period, accounts, subcategories, onClose }: Rec
   async function submit(values: RecapFields) {
     setSaveError('')
     const { cash_account, category, amount, label, direction, subcategory, to_account } = values
-    const occurred_at = row && Date.parse(`${values.occurred_at}+07:00`) === Date.parse(row.occurred_at)
+    const occurred_at = row && Date.parse(wibInstant(values.occurred_at)) === Date.parse(row.occurred_at)
       ? row.occurred_at
-      : `${values.occurred_at}+07:00`
+      : wibInstant(values.occurred_at)
     const payload: RecapWrite = { cash_account, occurred_at, category, amount, label }
     if (transfer && !transferEdit) payload.to_account = to_account
     if (!transfer) Object.assign(payload, { direction, subcategory })

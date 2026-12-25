@@ -18,6 +18,7 @@ function page<T>(results: T[]) {
 
 it('refreshes the order list as an order is created, confirmed and cancelled', async () => {
   const newOrder = {
+    marketplace_order_number: 'MP-1',
     warehouse_id: 'warehouse-1', order_date: '2026-03-01T02:30:00.000Z',
     items: [{ product_variant_id: 'variant-1', quantity: 2, selling_price: 12500, commission_fee: 0 }],
   }
@@ -68,6 +69,7 @@ it('returns every order when the sale is split across business entities', async 
 
   await act(async () => {
     await expect(result.current.mutateAsync({
+      marketplace_order_number: 'MP-1',
       warehouse_id: 'warehouse-1', order_date: '2026-03-01T02:30:00.000Z', items: [],
     })).resolves.toEqual(reply)
   })
@@ -91,6 +93,43 @@ it('loads the selected order and exposes a rejected cancellation', async () => {
     })
   })
   expect(result.current.order.data).toEqual(order)
+})
+
+it('refreshes the single-sale view after confirming and cancelling it', async () => {
+  let order: SalesOrder = { ...salesOrderFixture, id: 'order-1', status: 'PENDING' }
+  server.use(
+    http.get(`${apiBaseUrl}/sales-orders/order-1/`, () => HttpResponse.json(order)),
+    http.post(`${apiBaseUrl}/sales-orders/order-1/confirm/`, () => {
+      order = { ...order, status: 'CONFIRMED' }
+      return HttpResponse.json(order)
+    }),
+    http.post(`${apiBaseUrl}/sales-orders/order-1/cancel/`, () => {
+      order = { ...order, status: 'CANCELLED' }
+      return HttpResponse.json(order)
+    }),
+  )
+  const { result } = renderHook(() => ({
+    order: useSalesOrder('order-1'), confirm: useConfirmSalesOrder(), cancel: useCancelSalesOrder(),
+  }), { wrapper: createQueryWrapper() })
+  await waitFor(() => expect(result.current.order.data?.status).toBe('PENDING'))
+
+  await act(async () => { await result.current.confirm.mutateAsync('order-1') })
+  await waitFor(() => expect(result.current.order.data?.status).toBe('CONFIRMED'))
+
+  await act(async () => { await result.current.cancel.mutateAsync('order-1') })
+  await waitFor(() => expect(result.current.order.data?.status).toBe('CANCELLED'))
+})
+
+it('keeps an id taken from the URL inside the sales-orders path', async () => {
+  const paths: string[] = []
+  server.use(http.get(`${apiBaseUrl}/*`, ({ request }) => {
+    paths.push(new URL(request.url).pathname)
+    return HttpResponse.json(salesOrderFixture)
+  }))
+  const { result } = renderHook(() => useSalesOrder('../finance/x'), { wrapper: createQueryWrapper() })
+  await waitFor(() => expect(result.current.isSuccess).toBe(true))
+
+  expect(paths).toEqual([expect.stringMatching(/\/sales-orders\/\.\.%2Ffinance%2Fx\/$/)])
 })
 
 it('requests the selected order status and page, dashboard filters and returns page', async () => {
@@ -173,7 +212,7 @@ it('refreshes the sales summary as an order is created, confirmed and cancelled'
 
   await act(async () => {
     await result.current.create.mutateAsync({
-      warehouse_id: 'warehouse-1', order_date: '2026-03-01T02:30:00.000Z', items: [],
+      marketplace_order_number: 'MP-1', warehouse_id: 'warehouse-1', order_date: '2026-03-01T02:30:00.000Z', items: [],
     })
   })
   await waitFor(() => expect(result.current.summary.data?.total_orders).toBe(1))

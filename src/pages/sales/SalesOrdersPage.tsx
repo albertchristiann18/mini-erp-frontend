@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { useSalesOrders, useConfirmSalesOrder, useCancelSalesOrder } from '../../hooks/api/useSales'
+import { useSearchParams } from 'react-router-dom'
+import { useSalesOrders, useSalesOrder, useConfirmSalesOrder, useCancelSalesOrder } from '../../hooks/api/useSales'
 import { useAuth } from '../../contexts/AuthContext'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
 import { Badge } from '../../components/ui/badge'
@@ -31,10 +32,15 @@ export default function SalesOrdersPage() {
   const [status, setStatus] = useState<SOStatus | 'ALL'>('ALL')
   const [page, setPage] = useState(1)
   const [showModal, setShowModal] = useState(false)
-  const { data, isLoading, isError, error, refetch } = useSalesOrders(status === 'ALL' ? undefined : status, page)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const orderId = searchParams.get('order')
+  const list = useSalesOrders(status === 'ALL' ? undefined : status, page, !orderId)
+  const single = useSalesOrder(orderId ?? '')
+  const { isLoading, isError, error, refetch } = orderId ? single : list
+  const orders = orderId ? single.data && [single.data] : list.data?.results
   const confirmMutation = useConfirmSalesOrder()
   const cancelMutation = useCancelSalesOrder()
-  const totalPages = data ? Math.ceil(data.count / 20) : 1
+  const totalPages = list.data ? Math.ceil(list.data.count / 20) : 1
 
   const handleConfirm = async (id: string) => {
     try {
@@ -71,14 +77,14 @@ export default function SalesOrdersPage() {
         </TableRow>
       )
     }
-    if (!data?.results.length) {
+    if (!orders?.length) {
       return (
         <TableRow>
           <TableCell colSpan={8}><Empty message="No sales orders found." /></TableCell>
         </TableRow>
       )
     }
-    return data.results.map(so => (
+    return orders.map(so => (
       <TableRow key={so.id}>
         <TableCell className="font-mono text-xs">{so.order_number}</TableCell>
         <TableCell><PlatformBadge platform={so.platform} /></TableCell>
@@ -117,18 +123,22 @@ export default function SalesOrdersPage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <Select value={status} onValueChange={v => { setStatus(v as SOStatus | 'ALL'); setPage(1) }}>
-            <SelectTrigger className="w-40">
-              <SelectValue placeholder="Filter status" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="ALL">All Status</SelectItem>
-              {(['PENDING', 'CONFIRMED', 'SHIPPING', 'DELIVERED', 'COMPLETED', 'CANCELLED', 'RETURNED'] as SOStatus[]).map(s => (
-                <SelectItem key={s} value={s}>{s}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <span className="text-sm text-muted-foreground">{data?.count ?? 0} orders</span>
+          {orderId ? (
+            <Button size="sm" variant="outline" onClick={() => setSearchParams({})}>Show all orders</Button>
+          ) : <>
+            <Select value={status} onValueChange={v => { setStatus(v as SOStatus | 'ALL'); setPage(1) }}>
+              <SelectTrigger className="w-40">
+                <SelectValue placeholder="Filter status" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">All Status</SelectItem>
+                {(['PENDING', 'CONFIRMED', 'SHIPPING', 'DELIVERED', 'COMPLETED', 'CANCELLED', 'RETURNED'] as SOStatus[]).map(s => (
+                  <SelectItem key={s} value={s}>{s}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <span className="text-sm text-muted-foreground">{list.data?.count ?? 0} orders</span>
+          </>}
         </div>
         {user?.is_staff && (
           <Button size="sm" onClick={() => setShowModal(true)}>
@@ -156,7 +166,7 @@ export default function SalesOrdersPage() {
           </TableBody>
         </Table>
       </div>
-      <Pagination page={page} totalPages={totalPages} onPageChange={setPage} isLoading={isLoading} />
+      {!orderId && <Pagination page={page} totalPages={totalPages} onPageChange={setPage} isLoading={isLoading} />}
       <SalesOrderFormModal open={showModal} onClose={() => setShowModal(false)} />
     </div>
   )
