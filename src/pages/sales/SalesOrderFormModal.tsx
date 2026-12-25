@@ -7,7 +7,8 @@ import { FormField } from '../../components/ui/form'
 import { Input } from '../../components/ui/input'
 import { Button } from '../../components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
-import { useWarehouses, useProductVariants } from '../../hooks/api/inventory'
+import { VariantSearchSelect } from '../../components/ui/VariantSearchSelect'
+import { useWarehouses } from '../../hooks/api/inventory'
 import { useCreateSalesOrder } from '../../hooks/api/useSales'
 import { toast } from '../../lib/toast'
 import { applyApiErrors } from '../../lib/formHelpers'
@@ -33,7 +34,6 @@ interface Props {
 
 export function SalesOrderFormModal({ open, onClose }: Props) {
   const { data: warehousesData } = useWarehouses()
-  const { data: variantsData } = useProductVariants()
   const createMutation = useCreateSalesOrder()
 
   const form = useForm<FormValues>({
@@ -61,7 +61,6 @@ export function SalesOrderFormModal({ open, onClose }: Props) {
   }
 
   const warehouses = warehousesData?.results ?? []
-  const variants = variantsData?.results ?? []
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && handleClose()}>
@@ -92,19 +91,14 @@ export function SalesOrderFormModal({ open, onClose }: Props) {
               </Button>
             </div>
             {fields.map((field, i) => (
-              <div key={field.id} className="grid grid-cols-[1fr_60px_100px_80px_32px] gap-2 items-end">
+              <div key={field.id} className="grid grid-cols-[minmax(0,1fr)_60px_100px_80px_32px] gap-2 items-end">
                 <FormField label={i === 0 ? 'Variant' : ''} error={errors.items?.[i]?.product_variant_id?.message}>
-                  <Select
+                  <VariantSearchSelect
+                    showProductName
+                    hideNewProduct
                     value={watch(`items.${i}.product_variant_id`)}
-                    onValueChange={(v) => setValue(`items.${i}.product_variant_id`, v, { shouldValidate: true })}
-                  >
-                    <SelectTrigger><SelectValue placeholder="Select variant" /></SelectTrigger>
-                    <SelectContent>
-                      {variants.map(v => (
-                        <SelectItem key={v.id} value={v.id}>{v.name} ({v.sku})</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    onSelect={(id) => setValue(`items.${i}.product_variant_id`, id, { shouldValidate: true })}
+                  />
                 </FormField>
                 <FormField label={i === 0 ? 'Qty' : ''} error={errors.items?.[i]?.quantity?.message}>
                   <Input type="number" {...register(`items.${i}.quantity`, { valueAsNumber: true })} />

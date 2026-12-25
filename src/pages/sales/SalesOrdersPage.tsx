@@ -14,7 +14,7 @@ import { Plus } from 'lucide-react'
 import { Loading, ErrorState, Empty } from '../../components/ui/queryPrimitives'
 import type { SOStatus } from '../../types/sales'
 import type { BadgeProps } from '../../components/ui/badge'
-import type { ApiError } from '../../lib/errors'
+import { serverMessage, type ApiError } from '../../lib/errors'
 
 const statusVariant: Record<SOStatus, BadgeProps['variant']> = {
   PENDING: 'secondary',
@@ -40,8 +40,8 @@ export default function SalesOrdersPage() {
     try {
       await confirmMutation.mutateAsync(id)
       toast.success('Order confirmed')
-    } catch {
-      toast.error('Failed to confirm order')
+    } catch (err) {
+      toast.error(serverMessage(err as ApiError, 'Failed to confirm order'))
     }
   }
 
@@ -49,8 +49,8 @@ export default function SalesOrdersPage() {
     try {
       await cancelMutation.mutateAsync(id)
       toast.success('Order cancelled')
-    } catch {
-      toast.error('Failed to cancel order')
+    } catch (err) {
+      toast.error(serverMessage(err as ApiError, 'Failed to cancel order'))
     }
   }
 

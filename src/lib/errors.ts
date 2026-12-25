@@ -13,6 +13,8 @@ export interface ApiError {
   code?: string
 }
 
+const UNEXPECTED_ERROR = 'An unexpected error occurred.'
+
 // Nested serializer errors (e.g. one list row) arrive as objects; passed rows are {}.
 function firstMessage(value: unknown): string | undefined {
   if (typeof value === 'string') return value || undefined
@@ -52,7 +54,7 @@ export function normalizeError(error: unknown): ApiError {
   const { status, data } = axiosLike.response
 
   if (!data || typeof data !== 'object') {
-    return { status, message: 'An unexpected error occurred.' }
+    return { status, message: UNEXPECTED_ERROR }
   }
 
   const body = data as Record<string, unknown>
@@ -86,10 +88,11 @@ export function normalizeError(error: unknown): ApiError {
     return { status, message: 'Validation failed.', fieldErrors }
   }
 
-  return { status, message: 'An unexpected error occurred.' }
+  return { status, message: UNEXPECTED_ERROR }
 }
 
 /** The server's own words: field messages when DRF sent them, else the top-level message. */
-export function serverMessage(error: ApiError): string {
-  return Object.values(error.fieldErrors ?? {}).join(' ') || error.message
+export function serverMessage(error: ApiError, fallback = UNEXPECTED_ERROR): string {
+  const message = Object.values(error.fieldErrors ?? {}).join(' ') || error.message
+  return message === UNEXPECTED_ERROR ? fallback : message
 }

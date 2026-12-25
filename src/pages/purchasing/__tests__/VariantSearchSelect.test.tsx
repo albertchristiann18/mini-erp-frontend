@@ -8,8 +8,8 @@ import { queryLoading, querySuccess } from '../../../test/queryHookFixtures'
 import type { PaginatedResponse, ProductVariantStock } from '../../../types/inventory'
 import type { ReplenishmentItem } from '../../../types/purchasing'
 import { AddItemModal } from '../PurchaseOrderDetail/AddItemModal'
-import type { QuickCreateProductModal } from '../QuickCreateProduct'
-import { VariantSearchSelect } from '../VariantSearchSelect'
+import type { QuickCreateProductModal } from '../../../components/ui/QuickCreateProduct'
+import { VariantSearchSelect } from '../../../components/ui/VariantSearchSelect'
 
 const mockUseVariantSearch = vi.fn()
 
@@ -17,7 +17,7 @@ vi.mock('../../../hooks/api/inventory', () => ({
   useVariantSearch: (...args: unknown[]) => mockUseVariantSearch(...args),
 }))
 
-vi.mock('../QuickCreateProduct', () => ({
+vi.mock('../../../components/ui/QuickCreateProduct', () => ({
   QuickCreateProductModal: ({ open, onCreated }: ComponentProps<typeof QuickCreateProductModal>) => open && (
     <button type="button" onClick={() => onCreated([
       { id: 'new-red', label: 'New Red', productId: 'new-product', productName: 'New Product', productSupplierLink: null, productPhotoUrl: null },
@@ -111,7 +111,7 @@ it('shows loading and empty search states, and accepts a search for an eligible 
   const reopened = screen.getByPlaceholderText('Search name or SKU...')
   await user.clear(reopened)
   await user.type(reopened, 'RED-001')
-  await user.click(screen.getByRole('button', { name: '' }))
+  await user.click(screen.getByRole('button', { name: 'Search' }))
   expect(screen.queryByText('Already on Order')).not.toBeInTheDocument()
   expect(mockUseVariantSearch).toHaveBeenLastCalledWith({
     search: 'RED-001', page_size: 10, supplier_id: 'supplier-1',
@@ -158,4 +158,34 @@ it('adds both newly created variants and applies the bulk quantity and discount 
     expect.objectContaining({ product_variant_id: 'new-blue', ordered_qty: '6', unit_price_foreign: '13', discounted_unit_price_foreign: '13' }),
   ])
   expect(onClose).toHaveBeenCalledOnce()
+})
+
+it('names its search controls and tells whether the list is open', async () => {
+  const user = userEvent.setup()
+  mockUseVariantSearch.mockReturnValue(querySuccess({ results: [], count: 0, next: null, previous: null }))
+  renderSelect()
+  const trigger = screen.getByRole('button', { name: 'Select variant' })
+  expect(trigger).toHaveAttribute('aria-haspopup', 'dialog')
+  expect(trigger).toHaveAttribute('aria-expanded', 'false')
+
+  await user.click(trigger)
+
+  expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByRole('textbox', { name: 'Search variants' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Search' })).toBeInTheDocument()
+  expect(screen.getByRole('dialog', { name: 'Choose variant' })).toBeInTheDocument()
+})
+
+it('says the search failed instead of reporting no variants', async () => {
+  const user = userEvent.setup()
+  const refetch = vi.fn()
+  mockUseVariantSearch.mockReturnValue({ data: undefined, isLoading: false, isError: true, refetch })
+  renderSelect()
+
+  await user.click(screen.getByRole('button', { name: 'Select variant' }))
+
+  expect(screen.getByRole('alert')).toHaveTextContent('Could not load variants')
+  expect(screen.queryByText('No variants found')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(refetch).toHaveBeenCalledOnce()
 })

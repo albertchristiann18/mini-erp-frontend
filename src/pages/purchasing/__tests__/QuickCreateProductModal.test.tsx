@@ -1,6 +1,6 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { vi, it, expect, beforeEach } from 'vitest'
-import { QuickCreateProductModal } from '../QuickCreateProduct'
+import { QuickCreateProductModal } from '../../../components/ui/QuickCreateProduct'
 
 const mockCreateProduct = vi.fn()
 const mockUploadProductPhoto = vi.fn()
