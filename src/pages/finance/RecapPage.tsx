@@ -106,6 +106,7 @@ export default function RecapPage() {
           row={editor.row}
           period={recap.data.period}
           accounts={accounts}
+          entities={scopes.data?.entities ?? []}
           subcategories={subcategories.data ?? []}
           onClose={() => setEditor(undefined)}
         />

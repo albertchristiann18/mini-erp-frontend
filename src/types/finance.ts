@@ -323,7 +323,9 @@ export interface RecapWrite {
   direction?: 'IN' | 'OUT'
   amount: string
   to_account?: string
+  purpose?: 'PAY_BACK_STOCK' | 'LOAN'
 }
+export interface IntercompanyBalance { stock_owed: `${number}`; loan_owed: `${number}` }
 export interface ShopeeUploadResult {
   created: number
   updated: number

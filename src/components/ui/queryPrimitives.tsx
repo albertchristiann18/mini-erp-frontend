@@ -49,7 +49,7 @@ export function ErrorState({ error, onRetry, className, compact = false }: Error
       <p className={compact ? 'sr-only' : 'text-sm font-medium'}>{error.message}</p>
       {onRetry && (
         <Button
-          type={compact ? 'button' : undefined}
+          type="button"
           variant={compact ? 'ghost' : 'outline'}
           size={compact ? 'icon' : 'sm'}
           className={compact ? 'size-6' : undefined}
