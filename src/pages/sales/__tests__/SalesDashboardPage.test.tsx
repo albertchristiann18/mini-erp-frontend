@@ -309,3 +309,10 @@ it('hides the upload link from other roles', () => {
 
   expect(screen.queryByRole('link', { name: 'Import Shopee orders' })).not.toBeInTheDocument()
 })
+
+it('shows the typed number under the generated one in the order list', () => {
+  serveOrders([{ ...salesOrderFixture, marketplace_order_number: 'MP-2001' }])
+  renderPage()
+
+  expect(screen.getByText('MP-2001').closest('td')).toHaveTextContent('ORD-001')
+})

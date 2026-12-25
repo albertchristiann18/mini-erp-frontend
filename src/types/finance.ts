@@ -227,7 +227,7 @@ export type CogsSalesEvent = 'SALE' | 'CANCELLATION' | 'RETURN' | 'REFUND' | 'PR
 
 export interface CogsSalesRow {
   id: string; event: CogsSalesEvent; occurred_at: string | null; refund: `${number}` | null
-  confirmed: string | null; order_id: string | null; order_number: string | null; channel: string; sku: string | null
+  confirmed: string | null; order_id: string | null; order_number: string | null; marketplace_order_number: string | null; channel: string; sku: string | null
   quantity: number; cogs_per_unit: `${number}`; cogs: `${number}`; gross: `${number}`
   fifo_layers: { id: string; quantity: number; cogs_per_unit: `${number}`; cogs: `${number}` }[]
   fifo_layers_complete: boolean; entity: string; status: 'OPEN' | 'CLOSED'
