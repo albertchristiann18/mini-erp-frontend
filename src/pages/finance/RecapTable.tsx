@@ -2,13 +2,10 @@ import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
 import { Empty } from '../../components/ui/queryPrimitives'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
+import { jakartaDateTime } from '../../hooks/finance/financePeriod'
 import { formatIDR } from '../../lib/utils'
 import type { FinanceCashAccount, FinanceScopeOptions, RecapFilters, RecapListing, RecapRow } from '../../types/finance'
 import { categoryOptions } from './recapOptions'
-
-const recapDate = new Intl.DateTimeFormat('en-GB', {
-  dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta',
-})
 
 interface RecapTableProps {
   listing: RecapListing
@@ -70,7 +67,7 @@ export function RecapTable({ listing, filters, accounts, scopes, onEdit }: Recap
                 const closed = listing.statuses.find(status => status.entity === entityId)?.status === 'CLOSED'
                 return (
                   <TableRow key={row.id}>
-                    <TableCell>{recapDate.format(new Date(row.occurred_at))}</TableCell>
+                    <TableCell>{jakartaDateTime(row.occurred_at)}</TableCell>
                     <TableCell>{account?.name ?? row.cash_account}</TableCell>
                     {showEntity && <TableCell>{entity?.name ?? '—'}</TableCell>}
                     <TableCell>{categoryOptions.find(category => category.id === row.category)?.name ?? row.category}</TableCell>

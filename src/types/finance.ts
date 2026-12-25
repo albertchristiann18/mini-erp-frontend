@@ -150,6 +150,27 @@ export interface FinancePeriodCloseCheck {
   empty: boolean
 }
 
+export type FinancePeriodAction = 'CLOSED' | 'REOPENED' | 'MARKED_OUTDATED'
+
+export interface FinancePeriodHistory {
+  history: {
+    id: string
+    action: FinancePeriodAction
+    user_name: string | null
+    created_at: string
+    reason: string | null
+    caused_by_period: string | null
+    outdated_periods: string[]
+  }[]
+  later_closed_periods: string[]
+}
+
+export interface FinancePeriodReopenWrite {
+  entity: string
+  period: string
+  reason: string
+}
+
 export interface FinancePeriodCloseWrite {
   entity: string
   period: string

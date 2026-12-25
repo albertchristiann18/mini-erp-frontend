@@ -3,6 +3,10 @@ import type { MarketplaceConnection } from '../../types/marketplace'
 
 const jakartaDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' })
 
+const wibDateTime = new Intl.DateTimeFormat('en-GB', {
+  dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta',
+})
+
 export function reportParams(search: URLSearchParams, scope: FinanceScope, period: string): URLSearchParams {
   const params = new URLSearchParams()
   for (const key of ['scope', 'period', 'from', 'to']) {
@@ -20,6 +24,10 @@ export function channelName(id: string, channels?: MarketplaceConnection[]): str
 
 export function jakartaDay(value: string): string {
   return jakartaDate.format(new Date(value))
+}
+
+export function jakartaDateTime(value: string): string {
+  return wibDateTime.format(new Date(value))
 }
 
 export function shiftPeriod(period: string, offset: number): string {

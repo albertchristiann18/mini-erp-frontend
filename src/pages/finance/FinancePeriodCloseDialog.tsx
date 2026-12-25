@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -9,7 +9,7 @@ import { ErrorState, Loading } from '../../components/ui/queryPrimitives'
 import { useCloseFinancePeriod, useFinancePeriodCloseCheck, useUploadShopeeSaldo } from '../../hooks/api/useFinancePeriodClose'
 import { useFinanceCashAccounts } from '../../hooks/api/useRecap'
 import { usePnlChannels } from '../../hooks/api/usePnlReports'
-import { channelName } from '../../hooks/finance/financePeriod'
+import { channelName, jakartaDateTime } from '../../hooks/finance/financePeriod'
 import type { ApiError } from '../../lib/errors'
 import type { FinanceCashAccount, FinancePeriodCloseCheck, FinanceScope } from '../../types/finance'
 
@@ -52,8 +52,9 @@ function CloseForm({ scope, period, cutoff, onClose, data, accounts, refresh, ch
   const [uploading, setUploading] = useState(false)
   const [uploadAccount, setUploadAccount] = useState('')
   const [confirming, setConfirming] = useState(false)
-  const [error, setError] = useState('')
-  const { register, control, setValue, handleSubmit, formState: { errors } } = useForm<Fields>({
+  const [error, setError] = useState<{ message: string; onBalance: boolean }>()
+  const errorRef = useRef<HTMLParagraphElement>(null)
+  const { register, control, setValue, setFocus, handleSubmit, formState: { errors } } = useForm<Fields>({
     resolver: zodResolver(schema),
     defaultValues: { balances: Object.fromEntries(data.accounts.map(account => [account.id, account.prefill ?? ''])) },
     shouldUnregister: true,
@@ -63,6 +64,13 @@ function CloseForm({ scope, period, cutoff, onClose, data, accounts, refresh, ch
   const validBalances = data.accounts.every(account => amountSchema.safeParse(balances?.[account.id] ?? '').success)
   const eligibleChannels = (channels.data ?? []).filter(item => item.platform === 'SHOPEE' && item.is_active && item.business_entity_id === scope.slice(7)
     && item.cash_account_id && data.accounts.some(account => account.id === item.cash_account_id))
+  useEffect(() => {
+    if (!error) return
+    if (error.onBalance) setFocus(`balances.${data.accounts[0].id}`)
+    else errorRef.current?.focus()
+    // Only a new failure moves focus, not a refreshed close check.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [error])
   async function refreshAndApply(accountId: string) {
     const refreshed = await refresh()
     if (!refreshed) throw new Error('Could not refresh the close check.')
@@ -114,7 +122,7 @@ function CloseForm({ scope, period, cutoff, onClose, data, accounts, refresh, ch
       setConfirming(true)
       return
     }
-    setError('')
+    setError(undefined)
     setBusy(true)
     try {
       await close.mutateAsync({
@@ -124,14 +132,17 @@ function CloseForm({ scope, period, cutoff, onClose, data, accounts, refresh, ch
       onClose()
     } catch (failure) {
       const apiError = failure as ApiError
-      setError([apiError.message, ...Object.values(apiError.fieldErrors ?? {})].join(' '))
+      setError({
+        message: [apiError.message, ...Object.values(apiError.fieldErrors ?? {})].join(' '),
+        onBalance: !!apiError.fieldErrors?.statement_balances && data.accounts.length > 0,
+      })
     } finally {
       setBusy(false)
     }
   }
   return (
     <form className="grid gap-3" onSubmit={handleSubmit(submit)}>
-      {cutoff && <p>Balance at {new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' }).format(new Date(cutoff))} WIB</p>}
+      {cutoff && <p>Balance at {jakartaDateTime(cutoff)} WIB</p>}
       {data.blockers.map(blocker => <p key={`${blocker.code}:${blocker.id}`} role="alert">{blocker.code === 'held_order' ? 'Resolve held order' : 'Resolve held income'}: {blocker.id}</p>)}
       {data.warnings.map((warning, index) => <p key={index}>Warning: {warning.code.replaceAll('_', ' ')} — {Object.entries(warning).filter(([key]) => key !== 'code').map(([key, value]) => {
         const labels: Record<string, string> = { channel: 'Channel', latest: 'Data through', days: 'Days', order: 'Order ID', order_number: 'Order number', confirmed_at: 'Confirmed at', products: 'Products', id: 'Transaction ID', cash_account: 'Cash account', expected_amount: 'Expected amount' }
@@ -167,7 +178,7 @@ function CloseForm({ scope, period, cutoff, onClose, data, accounts, refresh, ch
         </div>
       })}
       {confirming && <p>This is an empty period. Confirm closing it.</p>}
-      {error && <p role="alert">{error}</p>}
+      {error && <p ref={errorRef} tabIndex={-1} role="alert">{error.message}</p>}
       <Button type="submit" disabled={close.isPending || uploading || !!uploadAccount || checking || !accountsReady || !validBalances || data.blockers.length > 0}>{close.isPending ? 'Closing…' : confirming ? 'Confirm close' : 'Close period'}</Button>
     </form>
   )
