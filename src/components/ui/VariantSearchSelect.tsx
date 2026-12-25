@@ -28,9 +28,15 @@ interface Props {
   supplierId?: string
   showProductName?: boolean
   hideNewProduct?: boolean
+  // For the trigger button, so a form can label it, mark it invalid and focus it.
+  id?: string
+  'aria-label'?: string
+  'aria-invalid'?: boolean
+  'aria-describedby'?: string
+  'data-invalid'?: boolean
 }
 
-export function VariantSearchSelect({ value, selectedLabel: externalSelectedLabel, onSelect, onQuickCreated, placeholder = 'Select variant', excludeVariantIds, supplierId, showProductName, hideNewProduct }: Props) {
+export function VariantSearchSelect({ value, selectedLabel: externalSelectedLabel, onSelect, onQuickCreated, placeholder = 'Select variant', excludeVariantIds, supplierId, showProductName, hideNewProduct, 'aria-label': ariaLabel, ...triggerProps }: Props) {
   const [open, setOpen] = useState(false)
   const [searchInput, setSearchInput] = useState('')
   const [activeSearch, setActiveSearch] = useState('')
@@ -106,6 +112,9 @@ export function VariantSearchSelect({ value, selectedLabel: externalSelectedLabe
   return (
     <div ref={containerRef} className="relative">
       <button
+        {...triggerProps}
+        // The picked product stays part of the name.
+        aria-label={ariaLabel && `${ariaLabel}: ${label}`}
         ref={triggerRef}
         type="button"
         aria-haspopup="dialog"

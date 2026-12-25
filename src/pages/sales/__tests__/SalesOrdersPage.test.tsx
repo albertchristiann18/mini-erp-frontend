@@ -1,11 +1,12 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, vi, it, expect } from 'vitest'
 import { toast } from '../../../lib/toast'
 import { useAuth } from '../../../contexts/AuthContext'
 import { useVariantSearch, useWarehouses } from '../../../hooks/api/inventory'
-import { authSession, idleMutation, querySuccess } from '../../../test/queryHookFixtures'
+import { authSession, idleMutation, queryError, queryLoading, queryPending, querySuccess } from '../../../test/queryHookFixtures'
 import { salesOrderFixture } from '../../../test/salesOrderFixture'
 import SalesOrdersPage from '../SalesOrdersPage'
 
@@ -13,6 +14,7 @@ vi.mock('../../../lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn()
 
 vi.mock('../../../hooks/api/useSales', () => ({
   useSalesOrders: vi.fn(),
+  useSalesOrder: vi.fn(),
   useConfirmSalesOrder: vi.fn(),
   useCancelSalesOrder: vi.fn(),
   useCreateSalesOrder: vi.fn(),
@@ -27,26 +29,29 @@ vi.mock('../../../hooks/api/inventory', () => ({
   useVariantSearch: vi.fn(),
 }))
 
-import { useSalesOrders, useConfirmSalesOrder, useCancelSalesOrder, useCreateSalesOrder } from '../../../hooks/api/useSales'
+import { useSalesOrders, useSalesOrder, useConfirmSalesOrder, useCancelSalesOrder, useCreateSalesOrder } from '../../../hooks/api/useSales'
 
 const mockOrders = [salesOrderFixture]
 
 beforeEach(() => {
   vi.useRealTimers()
+  vi.mocked(toast.error).mockClear()
+  vi.mocked(useSalesOrder).mockReturnValue(queryPending())
   vi.mocked(useAuth).mockReset()
   vi.mocked(useWarehouses).mockReset()
   vi.mocked(useVariantSearch).mockReset()
-  vi.mocked(toast.error).mockClear()
   vi.mocked(useCreateSalesOrder).mockReset()
   vi.mocked(useConfirmSalesOrder).mockReturnValue(idleMutation())
   vi.mocked(useCancelSalesOrder).mockReturnValue(idleMutation())
 })
 
-function renderPage() {
+function renderPage(url = '/sales/orders') {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={qc}>
-      <SalesOrdersPage />
+      <MemoryRouter initialEntries={[url]}>
+        <SalesOrdersPage />
+      </MemoryRouter>
     </QueryClientProvider>,
   )
 }
@@ -149,7 +154,7 @@ it('returns to the first page when filtering orders by status', async () => {
   await user.click(screen.getByRole('option', { name: 'PENDING' }))
   expect(screen.getByText('PENDING-01')).toBeInTheDocument()
   expect(screen.queryByText('ORD-021')).not.toBeInTheDocument()
-  expect(vi.mocked(useSalesOrders)).toHaveBeenLastCalledWith('PENDING', 1)
+  expect(vi.mocked(useSalesOrders)).toHaveBeenLastCalledWith('PENDING', 1, true)
 })
 
 function setupOrderForm(create: ReturnType<typeof useCreateSalesOrder>['mutateAsync']) {
@@ -173,21 +178,30 @@ function setupOrderForm(create: ReturnType<typeof useCreateSalesOrder>['mutateAs
   renderPage()
 }
 
+const emptyPicker = 'Variant, item 1: Select variant'
+const pickedShirt = 'Variant, item 1: Shirt · Blue Shirt (SHIRT-B)'
+const variantPicker = (row = 1) => screen.getByRole('button', { name: new RegExp(`^Variant, item ${row}:`) })
+
+async function pickShirt(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(variantPicker())
+  await user.type(screen.getByPlaceholderText('Search name or SKU...'), 'SHIRT-B{Enter}')
+  await user.click(screen.getByRole('button', { name: /^Shirt/ }))
+}
+
 async function fillOrderVariant(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'New Order' }))
   const dialog = screen.getByRole('dialog', { name: 'New Sales Order' })
   const order = within(dialog)
-  await user.click(order.getByRole('button', { name: 'Select variant' }))
-  await user.type(order.getByPlaceholderText('Search name or SKU...'), 'SHIRT-B{Enter}')
-  await user.click(order.getByRole('button', { name: /^Shirt/ }))
+  await pickShirt(user)
   return { dialog, order }
 }
 
 async function fillOrder(user: ReturnType<typeof userEvent.setup>) {
   const { dialog, order } = await fillOrderVariant(user)
+  await user.type(order.getByLabelText(/order number/i), 'MP-1001')
   await user.click(order.getAllByRole('combobox')[0])
   await user.click(screen.getByRole('option', { name: 'Main Warehouse' }))
-  expect(order.getByRole('button', { name: 'Shirt · Blue Shirt (SHIRT-B)' })).toBeInTheDocument()
+  expect(order.getByRole('button', { name: pickedShirt })).toBeInTheDocument()
   const [quantity, price, fee] = order.getAllByRole('spinbutton')
   await user.clear(quantity)
   await user.type(quantity, '2')
@@ -217,8 +231,7 @@ it('keeps order details after a rejected submission and creates the order on ret
   expect(order.queryByText('Channel')).not.toBeInTheDocument()
   await user.click(order.getByRole('button', { name: 'Add Item' }))
   expect(order.getAllByRole('spinbutton')).toHaveLength(6)
-  const removeButtons = order.getAllByRole('button', { name: '' })
-  await user.click(removeButtons[1])
+  await user.click(order.getByRole('button', { name: 'Remove item 2' }))
   expect(order.getAllByRole('spinbutton')).toHaveLength(3)
 
   await user.click(submit)
@@ -226,6 +239,7 @@ it('keeps order details after a rejected submission and creates the order on ret
   expect(quantity).toHaveValue(2)
   await user.click(submit)
   expect(create).toHaveBeenLastCalledWith({
+    marketplace_order_number: 'MP-1001',
     warehouse_id: 'w1', order_date: '2026-03-01T02:30:00.000Z',
     items: [{ product_variant_id: 'v1', quantity: 2, selling_price: 75000, commission_fee: 2500 }],
   })
@@ -244,6 +258,7 @@ it.each([
   await user.click(submit)
 
   expect(toast.error).toHaveBeenCalledWith(message)
+  if (field === 'items') expect(variantPicker()).toHaveFocus()
 })
 
 it('shows a warehouse rejection on the warehouse field', async () => {
@@ -297,7 +312,7 @@ it('closes only the variant picker on the first Escape and the order on the seco
   const [quantity] = order.getAllByRole('spinbutton')
   await user.clear(quantity)
   await user.type(quantity, '7')
-  const trigger = order.getByRole('button', { name: 'Select variant' })
+  const trigger = order.getByRole('button', { name: emptyPicker })
   await user.click(trigger)
   const search = order.getByPlaceholderText('Search name or SKU...')
 
@@ -319,7 +334,7 @@ it('returns focus to the picker after a pick and keeps the full label in a title
   setupOrderForm(vi.fn())
   const { order } = await fillOrderVariant(user)
 
-  const trigger = order.getByRole('button', { name: 'Shirt · Blue Shirt (SHIRT-B)' })
+  const trigger = order.getByRole('button', { name: pickedShirt })
   expect(trigger).toHaveFocus()
   expect(within(trigger).getByTitle('Shirt · Blue Shirt (SHIRT-B)')).toBeInTheDocument()
 })
@@ -329,8 +344,322 @@ it('does not offer to create a product from a sales order', async () => {
   setupOrderForm(vi.fn())
   await user.click(screen.getByRole('button', { name: 'New Order' }))
   const order = within(screen.getByRole('dialog', { name: 'New Sales Order' }))
-  await user.click(order.getByRole('button', { name: 'Select variant' }))
+  await user.click(order.getByRole('button', { name: emptyPicker }))
 
   expect(order.getByPlaceholderText('Search name or SKU...')).toBeInTheDocument()
   expect(order.queryByRole('button', { name: /new product/i })).not.toBeInTheDocument()
+})
+
+const createdSale = { ...salesOrderFixture, status: 'PENDING' as const, id: 'o2' }
+const duplicate = {
+  status: 409, message: 'Validation failed.', code: 'duplicate_order_number',
+  fieldErrors: { order_id: 'a/1', order_number: 'SO-0009' },
+}
+const numberField = () => screen.getByLabelText(/order number/i)
+const dateField = () => screen.getByLabelText(/sale date \(WIB\)/i)
+
+it.each(['', '   '])('asks for an order number and sends nothing when it is "%s"', async (value) => {
+  const user = userEvent.setup()
+  const create = vi.fn()
+  setupOrderForm(create)
+  const { submit } = await fillOrder(user)
+  await user.clear(numberField())
+  if (value) await user.type(numberField(), value)
+
+  await user.click(submit)
+
+  expect(await screen.findByText('Order number is required')).toBeInTheDocument()
+  expect(numberField()).toHaveAccessibleDescription('Order number is required')
+  expect(numberField()).toBeInvalid()
+  expect(numberField()).toHaveFocus()
+  expect(create).not.toHaveBeenCalled()
+})
+
+it('starts on the order number when the form opens', async () => {
+  const user = userEvent.setup()
+  setupOrderForm(vi.fn())
+
+  await user.click(screen.getByRole('button', { name: 'New Order' }))
+
+  expect(numberField()).toHaveFocus()
+})
+
+it('prefills the sale date with the current WIB time each time the form opens', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-03-01T20:30:45.000Z'))
+  const user = userEvent.setup()
+  setupOrderForm(vi.fn())
+  await user.click(screen.getByRole('button', { name: 'New Order' }))
+  expect(dateField()).toHaveValue('2026-03-02T03:30')
+  await user.click(screen.getByRole('button', { name: 'Cancel' }))
+
+  vi.setSystemTime(new Date('2026-03-05T01:05:00.000Z'))
+  await user.click(screen.getByRole('button', { name: 'New Order' }))
+
+  expect(dateField()).toHaveValue('2026-03-05T08:05')
+})
+
+it('sends the trimmed order number and the chosen WIB time as an instant', async () => {
+  const user = userEvent.setup()
+  const create = vi.fn<ReturnType<typeof useCreateSalesOrder>['mutateAsync']>().mockResolvedValue(createdSale)
+  setupOrderForm(create)
+  const { submit } = await fillOrder(user)
+  await user.clear(numberField())
+  await user.type(numberField(), '  MP-77  ')
+  fireEvent.change(dateField(), { target: { value: '2026-01-01T03:00' } })
+
+  await user.click(submit)
+
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({
+    marketplace_order_number: 'MP-77', order_date: '2025-12-31T20:00:00.000Z',
+  }))
+})
+
+it('asks for a sale date when it is cleared', async () => {
+  const user = userEvent.setup()
+  const create = vi.fn()
+  setupOrderForm(create)
+  const { submit } = await fillOrder(user)
+  fireEvent.change(dateField(), { target: { value: '' } })
+
+  await user.click(submit)
+
+  expect(await screen.findByText('Sale date is required')).toBeInTheDocument()
+  expect(dateField()).toHaveFocus()
+  expect(create).not.toHaveBeenCalled()
+})
+
+it('links a duplicate order number to the existing sale until the number is edited', async () => {
+  const user = userEvent.setup()
+  setupOrderForm(vi.fn().mockRejectedValue(duplicate))
+  const { submit } = await fillOrder(user)
+
+  await user.click(submit)
+
+  const link = await screen.findByRole('link', { name: 'View sale' })
+  expect(link).toHaveAttribute('href', '/sales/orders?order=a%2F1')
+  expect(link).toHaveAttribute('target', '_blank')
+  expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+  expect(numberField()).toHaveAccessibleDescription('This order number is already used by SO-0009. View sale')
+  expect(numberField()).toHaveFocus()
+  expect(numberField()).toHaveValue('MP-1001')
+  expect(toast.error).not.toHaveBeenCalled()
+
+  await user.type(numberField(), '2')
+
+  expect(screen.queryByRole('link', { name: 'View sale' })).not.toBeInTheDocument()
+  expect(screen.queryByText(/already used/)).not.toBeInTheDocument()
+})
+
+it('drops the duplicate message when the form is closed and reopened', async () => {
+  const user = userEvent.setup()
+  setupOrderForm(vi.fn().mockRejectedValue(duplicate))
+  const { submit } = await fillOrder(user)
+  await user.click(submit)
+  await screen.findByRole('link', { name: 'View sale' })
+
+  await user.click(screen.getByRole('button', { name: 'Cancel' }))
+  await user.click(screen.getByRole('button', { name: 'New Order' }))
+
+  expect(screen.queryByRole('link', { name: 'View sale' })).not.toBeInTheDocument()
+  expect(numberField()).toHaveValue('')
+})
+
+it('toasts a network failure', async () => {
+  const user = userEvent.setup()
+  setupOrderForm(vi.fn().mockRejectedValue({ status: 0, message: 'Network error. Please check your connection.' }))
+  const { submit } = await fillOrder(user)
+
+  await user.click(submit)
+
+  expect(toast.error).toHaveBeenCalledWith('Network error. Please check your connection.')
+})
+
+it('shows field rejections on their fields, toasts the rest and focuses the first field', async () => {
+  const user = userEvent.setup()
+  setupOrderForm(vi.fn().mockRejectedValue({
+    status: 400, message: 'Validation failed.',
+    fieldErrors: {
+      items: 'Invalid product.', warehouse_id: 'Invalid warehouse.',
+      order_date: 'Invalid date.', marketplace_order_number: 'Too long.',
+    },
+  }))
+  const { submit } = await fillOrder(user)
+
+  await user.click(submit)
+
+  expect(await screen.findByText('Too long.')).toBeInTheDocument()
+  expect(screen.getByText('Invalid date.')).toBeInTheDocument()
+  expect(screen.getByText('Invalid warehouse.')).toBeInTheDocument()
+  expect(toast.error).toHaveBeenCalledExactlyOnceWith('Invalid product.')
+  expect(numberField()).toHaveFocus()
+})
+
+it('focuses the warehouse when the server rejects only it', async () => {
+  const user = userEvent.setup()
+  setupOrderForm(vi.fn().mockRejectedValue({ status: 400, message: 'Validation failed.', fieldErrors: { warehouse_id: 'Invalid warehouse.' } }))
+  const { submit } = await fillOrder(user)
+
+  await user.click(submit)
+
+  await waitFor(() => expect(screen.getByRole('combobox', { name: /warehouse/i })).toHaveFocus())
+})
+
+it('focuses the warehouse ahead of invalid items', async () => {
+  const user = userEvent.setup()
+  setupOrderForm(vi.fn())
+  await user.click(screen.getByRole('button', { name: 'New Order' }))
+  await user.type(numberField(), 'MP-1')
+  await user.clear(screen.getAllByRole('spinbutton')[0])
+
+  await user.click(screen.getByRole('button', { name: 'Create Order' }))
+
+  await waitFor(() => expect(screen.getByRole('combobox', { name: /warehouse/i })).toHaveFocus())
+})
+
+it('focuses the warehouse when only it is missing', async () => {
+  const user = userEvent.setup()
+  setupOrderForm(vi.fn())
+  await user.click(screen.getByRole('button', { name: 'New Order' }))
+  await user.type(numberField(), 'MP-1')
+  await pickShirt(user)
+
+  await user.click(screen.getByRole('button', { name: 'Create Order' }))
+
+  await waitFor(() => expect(screen.getByRole('combobox', { name: /warehouse/i })).toHaveFocus())
+  expect(screen.getByText('Warehouse is required')).toBeInTheDocument()
+})
+
+it('focuses the first invalid item field when the fields above it are fine', async () => {
+  const user = userEvent.setup()
+  setupOrderForm(vi.fn())
+  const { submit, quantity } = await fillOrder(user)
+  await user.clear(quantity)
+
+  await user.click(submit)
+
+  await waitFor(() => expect(quantity).toHaveFocus())
+})
+
+it('focuses a missing variant when everything else is filled', async () => {
+  const user = userEvent.setup()
+  const create = vi.fn()
+  setupOrderForm(create)
+  await user.click(screen.getByRole('button', { name: 'New Order' }))
+  await user.type(numberField(), 'MP-1')
+  await user.click(screen.getByRole('combobox', { name: /warehouse/i }))
+  await user.click(screen.getByRole('option', { name: 'Main Warehouse' }))
+
+  await user.click(screen.getByRole('button', { name: 'Create Order' }))
+
+  const variant = screen.getByRole('button', { name: emptyPicker })
+  await waitFor(() => expect(variant).toHaveFocus())
+  expect(variant).toBeInvalid()
+  expect(variant).toHaveAccessibleDescription('Variant required')
+  expect(create).not.toHaveBeenCalled()
+
+  await user.click(variant)
+  expect(variant).toBeInvalid()
+  expect(variant).toHaveAccessibleDescription('Variant required')
+  await user.keyboard('{Escape}')
+
+  await pickShirt(user)
+
+  expect(variant).toHaveAccessibleName(pickedShirt)
+  await waitFor(() => expect(variant).not.toBeInvalid())
+  expect(variant).not.toHaveAccessibleDescription()
+})
+
+it('names every item row and keeps each error on its own row after a removal', async () => {
+  const user = userEvent.setup()
+  setupOrderForm(vi.fn())
+  const { order, submit } = await fillOrder(user)
+  await user.click(order.getByRole('button', { name: 'Add Item' }))
+  await user.clear(order.getByRole('spinbutton', { name: 'Qty, item 2' }))
+  expect(variantPicker(2)).toBeInTheDocument()
+  expect(order.getByRole('spinbutton', { name: 'Sell Price, item 2' })).toBeInTheDocument()
+  expect(order.getByRole('spinbutton', { name: 'Mkt Fee, item 2' })).toBeInTheDocument()
+  await user.click(submit)
+  await waitFor(() => expect(order.getByRole('spinbutton', { name: 'Qty, item 2' })).toBeInvalid())
+  expect(order.getByRole('spinbutton', { name: 'Qty, item 2' })).toHaveAccessibleDescription(/.+/)
+  expect(order.getByRole('spinbutton', { name: 'Qty, item 1' })).not.toHaveAccessibleDescription()
+
+  await user.click(order.getByRole('button', { name: 'Remove item 1' }))
+
+  const quantity = order.getByRole('spinbutton', { name: 'Qty, item 1' })
+  expect(quantity).toBeInvalid()
+  expect(quantity).toHaveAccessibleDescription(/.+/)
+  const ids = Array.from(document.querySelectorAll('[id]'), element => element.id)
+  expect(new Set(ids).size).toBe(ids.length)
+})
+
+it('says an item is needed and focuses Add Item when every row was removed', async () => {
+  const user = userEvent.setup()
+  const create = vi.fn()
+  setupOrderForm(create)
+  const { order, submit } = await fillOrder(user)
+  await user.click(order.getByRole('button', { name: 'Remove item 1' }))
+
+  await user.click(submit)
+
+  expect(await order.findByText('At least one item required')).toBeInTheDocument()
+  expect(order.getByRole('button', { name: 'Add Item' })).toHaveFocus()
+  expect(order.getByRole('button', { name: 'Add Item' })).toHaveAccessibleDescription('At least one item required')
+  expect(create).not.toHaveBeenCalled()
+})
+
+it('disables save while the order is being saved', async () => {
+  const user = userEvent.setup()
+  let finish: (value: typeof createdSale) => void = () => {}
+  setupOrderForm(vi.fn(() => new Promise<typeof createdSale>(resolve => { finish = resolve })))
+  const { order, submit } = await fillOrder(user)
+
+  await user.click(submit)
+
+  expect(order.getByRole('button', { name: 'Creating...' })).toBeDisabled()
+  await act(async () => { finish(createdSale) })
+})
+
+it('shows only the linked sale and returns to the list with "Show all orders"', async () => {
+  const user = userEvent.setup()
+  const sale = { ...salesOrderFixture, id: 'o9', order_number: 'SO-0009' }
+  Reflect.deleteProperty(sale, 'platform') // the detail endpoint sends none
+  vi.mocked(useSalesOrders).mockReturnValue(querySuccess({ results: mockOrders, count: 41, next: null, previous: null }))
+  vi.mocked(useSalesOrder).mockReturnValue(querySuccess(sale))
+  renderPage('/sales/orders?order=o9')
+
+  expect(useSalesOrder).toHaveBeenCalledWith('o9')
+  expect(useSalesOrders).toHaveBeenLastCalledWith(undefined, 1, false)
+  expect(screen.getByRole('row', { name: /SO-0009/ })).toHaveTextContent('—')
+  expect(screen.queryByText('ORD-001')).not.toBeInTheDocument()
+  expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+  expect(screen.queryByText('41 orders')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Show all orders' }))
+
+  expect(screen.getByText('ORD-001')).toBeInTheDocument()
+  expect(screen.queryByText('SO-0009')).not.toBeInTheDocument()
+  expect(screen.getByText('41 orders')).toBeInTheDocument()
+})
+
+it('shows loading while the linked sale is fetched', () => {
+  vi.mocked(useSalesOrders).mockReturnValue(queryPending())
+  vi.mocked(useSalesOrder).mockReturnValue(queryLoading())
+  renderPage('/sales/orders?order=o9')
+
+  expect(screen.getByRole('status', { name: /loading/i })).toBeInTheDocument()
+})
+
+it('lets the user retry or leave when the linked sale cannot be loaded', async () => {
+  const user = userEvent.setup()
+  const refetch = vi.fn()
+  vi.mocked(useSalesOrders).mockReturnValue(querySuccess({ results: [], count: 0, next: null, previous: null }))
+  vi.mocked(useSalesOrder).mockReturnValue(queryError({ status: 404, message: 'Not found.' } as never, refetch))
+  renderPage('/sales/orders?order=nope')
+
+  expect(screen.getByRole('alert')).toHaveTextContent('Not found.')
+  await user.click(screen.getByRole('button', { name: /retry/i }))
+  expect(refetch).toHaveBeenCalled()
+  expect(screen.getByRole('button', { name: 'Show all orders' })).toBeInTheDocument()
 })

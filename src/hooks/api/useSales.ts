@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import type { QueryClient } from '@tanstack/react-query'
 import {
   getSalesOrders, getSalesOrder, getSalesOrderSummary,
   createSalesOrder, confirmSalesOrder, cancelSalesOrder,
@@ -10,8 +11,9 @@ import { salesOrderKeys, salesReturnKeys } from '../../lib/salesKeys'
 // staleTime tiers — sales orders and returns are transactional/volatile
 const STALE_VOLATILE = 0  // always fresh
 
-export const useSalesOrders = (status?: SOStatus, page = 1) =>
+export const useSalesOrders = (status?: SOStatus, page = 1, enabled = true) =>
   useQuery({
+    enabled,
     queryKey: salesOrderKeys.list({ status, page }),
     queryFn: () => getSalesOrders({ ...(status ? { status } : {}), page, page_size: 20 }),
     staleTime: STALE_VOLATILE,
@@ -33,11 +35,16 @@ export const useCreateSalesOrder = () => {
   })
 }
 
+const refreshSale = (qc: QueryClient, id: string) => Promise.all([
+  qc.invalidateQueries({ queryKey: salesOrderKeys.lists() }),
+  qc.invalidateQueries({ queryKey: salesOrderKeys.detail(id) }),
+])
+
 export const useConfirmSalesOrder = () => {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (id: string) => confirmSalesOrder(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: salesOrderKeys.lists() }),
+    onSuccess: (_, id) => refreshSale(qc, id),
   })
 }
 
@@ -45,7 +52,7 @@ export const useCancelSalesOrder = () => {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (id: string) => cancelSalesOrder(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: salesOrderKeys.lists() }),
+    onSuccess: (_, id) => refreshSale(qc, id),
   })
 }
 

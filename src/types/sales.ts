@@ -49,6 +49,7 @@ export interface SalesOrder {
 }
 
 export interface SalesOrderCreatePayload {
+  marketplace_order_number: string
   warehouse_id: string
   order_date: string
   items: { product_variant_id: string; quantity: number; selling_price: number; commission_fee: number }[]

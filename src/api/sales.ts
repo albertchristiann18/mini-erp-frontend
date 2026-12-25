@@ -9,7 +9,7 @@ export const getSalesOrderSummary = (params: { date_from: string; date_to: strin
   http.get<SalesOrderSummary>('/sales-orders/summary/', { params })
 
 export const getSalesOrder = (id: string): Promise<SalesOrder> =>
-  http.get<SalesOrder>(`/sales-orders/${id}/`)
+  http.get<SalesOrder>(`/sales-orders/${encodeURIComponent(id)}/`)
 
 export const createSalesOrder = (data: SalesOrderCreatePayload): Promise<SalesOrderCreateResult> =>
   http.post<SalesOrderCreateResult>('/sales-orders/', data)
