@@ -385,8 +385,8 @@ describe('editing a product with two dimensions', () => {
     expect(savedVariants).toHaveBeenCalledWith({
       variant_options: { Color: ['Red', 'Blue'], Size: ['Large'] },
       variants: [
-        { variant_values: { Color: 'Red', Size: 'Large' }, sku_variant_code: 'C1-TST-RED-LARGE', base_price: 0 },
-        { variant_values: { Color: 'Blue', Size: 'Large' }, sku_variant_code: 'C1-TST-BLUE-LARGE', base_price: 45000 },
+        { variant_values: { Color: 'Red', Size: 'Large' }, sku_variant_code: 'TST-RED-LARGE', base_price: 0 },
+        { variant_values: { Color: 'Blue', Size: 'Large' }, sku_variant_code: 'TST-BLUE-LARGE', base_price: 45000 },
       ],
     })
     expect(toast.warning).toHaveBeenCalledWith('Struktur variasi berubah — listing Shopee mungkin perlu disinkronkan ulang')
@@ -431,12 +431,97 @@ describe('editing a product with two dimensions', () => {
     const { result } = renderHook(() => useProductEdit(), { wrapper })
     await act(async () => result.current.onSubmit(values))
 
-    expect(toast.error).toHaveBeenCalledWith('Info produk tersimpan. Gagal menyimpan varian — coba lagi.')
+    expect(toast.error).toHaveBeenCalledWith('Info produk tersimpan. Gagal menyimpan varian — Variant SKU already in use.')
     expect(toast.success).not.toHaveBeenCalled()
     expect(result.current.isSaving).toBe(false)
     expect(result.current.rows[0]).toMatchObject({ id: 'var-1', sku_variant_code: 'RED-S' })
 
     await act(async () => result.current.onSubmit(values))
     expect(toast.success).toHaveBeenCalledWith('Product saved')
+  })
+})
+
+describe('adding Variasi 2 to existing Variasi 1 rows', () => {
+  beforeEach(() => {
+    vi.mocked(useParams).mockReturnValue({})
+    vi.mocked(useProduct).mockReturnValue(hookResult(undefined))
+    vi.mocked(useCategories).mockReturnValue(hookResult(mockCategories))
+    vi.mocked(useCreateProduct).mockReturnValue(mutationMock())
+    vi.mocked(useUpdateProduct).mockReturnValue(mutationMock())
+    vi.mocked(useSaveVariants).mockReturnValue(mutationMock())
+    vi.mocked(useUploadDimensionImage).mockReturnValue(mutationMock())
+    vi.mocked(useDeleteDimensionImage).mockReturnValue(mutationMock())
+  })
+
+  function startWithColors() {
+    const hook = renderHook(() => useProductEdit(), { wrapper })
+    act(() => hook.result.current.setDim1Key('Warna'))
+    act(() => hook.result.current.handleDim1OptionsChange(['Red', 'Blue']))
+    act(() => hook.result.current.setDim2Key('Ukuran'))
+    return hook
+  }
+  const active = (rows: ReturnType<typeof useProductEdit>['rows']) => rows.filter(r => !r.removed)
+
+  it('replaces the rows that have no second value', () => {
+    const { result } = startWithColors()
+    act(() => result.current.handleDim2OptionsChange(['S', 'M']))
+    expect(active(result.current.rows)).toHaveLength(4)
+    expect(active(result.current.rows).every(r => r.variantValues.Ukuran)).toBe(true)
+  })
+
+  it('brings the rows back when every Variasi 2 option is removed', () => {
+    const { result } = startWithColors()
+    act(() => result.current.handleRowChange(0, 'base_price', 45000))
+    act(() => result.current.handleDim2OptionsChange(['S', 'M']))
+    act(() => result.current.handleDim2OptionsChange([]))
+    expect(active(result.current.rows).map(r => r.variantValues)).toEqual([{ Warna: 'Red' }, { Warna: 'Blue' }])
+    expect(active(result.current.rows)[0].base_price).toBe(45000)
+  })
+
+  it('brings the rows back when Variasi 2 is removed', () => {
+    const { result } = startWithColors()
+    act(() => result.current.handleDim2OptionsChange(['S']))
+    act(() => result.current.handleRemoveDim2())
+    act(() => result.current.confirmRemoveDim())
+    expect(active(result.current.rows).map(r => r.variantValues)).toEqual([{ Warna: 'Red' }, { Warna: 'Blue' }])
+  })
+
+  it('does not restore a row twice after its option was removed and added again', () => {
+    const { result } = startWithColors()
+    act(() => result.current.handleDim2OptionsChange(['S']))
+    act(() => result.current.handleDim1OptionsChange(['Blue']))
+    act(() => result.current.handleDim2OptionsChange([]))
+    act(() => result.current.handleDim1OptionsChange(['Blue', 'Red']))
+    act(() => result.current.handleDim2OptionsChange(['S']))
+    act(() => result.current.handleDim2OptionsChange([]))
+    expect(active(result.current.rows).map(r => r.variantValues.Warna).sort()).toEqual(['Blue', 'Red'])
+  })
+
+  it('keeps a row that has stock', () => {
+    vi.mocked(useParams).mockReturnValue({ id: '123' })
+    vi.mocked(useProduct).mockReturnValue(querySuccess({
+      ...baseProduct, dim1_key: 'Warna', dim1_options: ['Red'],
+      variants: [{
+        id: 'var-1', product: '123', product_name: 'T', company: 'c1', name: 'Red', sku: 'TST',
+        sku_variant_code: 'TST-RED', base_price: 1000, variant_values: { Warna: 'Red' }, is_active: true,
+        total_available_qty: 3, total_incoming_qty: 0, cdate: '', udate: '',
+        product_supplier_link: null, product_photo_url: null, photo_url: null,
+      }],
+    }))
+    const { result } = renderHook(() => useProductEdit(), { wrapper })
+    act(() => result.current.setDim2Key('Ukuran'))
+    act(() => result.current.handleDim2OptionsChange(['S']))
+    expect(active(result.current.rows).map(r => r.sku_variant_code)).toEqual(['TST-RED', 'TST-RED-S'])
+  })
+
+  it.each([
+    ['UITEST0153-031', 'UITEST0153-031-GREEN'],
+    ['', 'C1-GREEN'],
+  ])('suggests a SKU for product code "%s"', (sku_code, expected) => {
+    vi.mocked(useParams).mockReturnValue({ id: '123' })
+    vi.mocked(useProduct).mockReturnValue(querySuccess({ ...baseProduct, sku_code, dim1_key: 'Warna' }))
+    const { result } = renderHook(() => useProductEdit(), { wrapper })
+    act(() => result.current.handleDim1OptionsChange(['Green']))
+    expect(result.current.rows[0].sku_variant_code).toBe(expected)
   })
 })

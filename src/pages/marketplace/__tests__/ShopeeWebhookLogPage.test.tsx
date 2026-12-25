@@ -9,7 +9,7 @@ import ShopeeWebhookLogPage from '../shopee/ShopeeWebhookLogPage'
 
 registerApiServer()
 
-const url = `${apiBaseUrl}/api/shopee/webhook-logs/`
+const url = `${apiBaseUrl}/shopee/webhook-logs/`
 const log: ShopeeWebhookLog = {
   id: 'log-1',
   shop: 'shop-1',

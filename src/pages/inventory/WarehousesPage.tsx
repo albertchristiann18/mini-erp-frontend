@@ -10,13 +10,15 @@ import { Empty, Loading } from '../../components/ui/queryPrimitives'
 import { Plus, Pencil } from 'lucide-react'
 import type { Warehouse } from '../../types/inventory'
 
+const PAGE_SIZE = 100
+
 export default function WarehousesPage() {
   const { user } = useAuth()
   const [page, setPage] = useState(1)
   const [showModal, setShowModal] = useState(false)
   const [editing, setEditing] = useState<Warehouse | undefined>()
-  const { data, isLoading } = useWarehouses(page)
-  const totalPages = data ? Math.ceil(data.count / 20) : 1
+  const { data, isLoading } = useWarehouses(page, PAGE_SIZE, true)
+  const totalPages = data ? Math.ceil(data.count / PAGE_SIZE) : 1
 
   return (
     <div className="space-y-4">

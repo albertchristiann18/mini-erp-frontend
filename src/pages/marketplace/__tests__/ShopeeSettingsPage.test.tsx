@@ -27,7 +27,7 @@ import {
 const baseMutation = { mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }
 const shop: ShopeeShop = {
   id: 'shop-1', shop_name: 'Example Shop', shop_id: 100, partner_id: 200,
-  access_token: 'fixture-access', refresh_token: 'fixture-refresh',
+  refresh_token: 'fixture-refresh',
   is_active: true, token_expires_at: null, created_at: '', updated_at: '',
 }
 

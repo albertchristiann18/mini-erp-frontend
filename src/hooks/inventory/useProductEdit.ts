@@ -27,7 +27,7 @@ import {
 import { toast } from '../../lib/toast'
 import type { ProductPhoto, DimensionImage } from '../../types/inventory'
 import type { SaveVariantsPayload, SaveVariantItem } from '../../api/inventory'
-import type { ApiError } from '../../lib/errors'
+import { serverMessage, type ApiError } from '../../lib/errors'
 import type { VariantRow } from './types'
 import {
   productSchema,
@@ -41,6 +41,8 @@ import {
   buildCreatePayload,
   makeNewRowsForDim1,
   makeNewRowsForDim2,
+  dropRowsWithoutDim2,
+  restoreRowsDroppedForDim2,
   makeDimImageUploadHandler,
   makeDimImageDeleteHandler,
 } from './productEditPayload'
@@ -140,8 +142,8 @@ export function useProductEdit(): UseProductEditResult {
       setNewSupplierLink('')
       setSupplierSearch('')
       toast.success('Supplier linked')
-    } catch {
-      toast.error('Failed to link supplier')
+    } catch (err) {
+      toast.error(serverMessage(err as ApiError, 'Failed to link supplier'))
     }
   }
 
@@ -190,7 +192,9 @@ export function useProductEdit(): UseProductEditResult {
     if (added.length > 0) {
       const newRows = makeNewRowsForDim2(added, rows, dim1Key, dim2Key, dim1Options, newOptions, product?.sku_code ?? '', selectedCategoryCode)
       if (newRows.length > 0) setRows(prev => [...prev, ...newRows])
+      if (dim2Options.length === 0 && dim1Options.length > 0) setRows(prev => dropRowsWithoutDim2(prev, dim2Key))
     }
+    if (newOptions.length === 0) setRows(prev => restoreRowsDroppedForDim2(prev, dim1Key, dim1Options))
   }
 
   const handleAddVariasi = (slot: 1 | 2) => { if (slot === 1) setShowDim1(true); else setShowDim2(true) }
@@ -199,10 +203,11 @@ export function useProductEdit(): UseProductEditResult {
 
   const confirmRemoveDim = () => {
     if (removeDimConfirm === 1) {
-      if (dim1Key) setRows(prev => prev.map(r => dim1Key && r.variantValues[dim1Key] ? { ...r, removed: true } : r))
+      if (dim1Key) setRows(prev => prev.map(r => dim1Key && r.variantValues[dim1Key] ? { ...r, removed: true, droppedForDim2: false } : r))
       setShowDim1(false); setShowDim2(false); setDim1Key(''); setDim1Options([]); setDim2Key(''); setDim2Options([])
     } else if (removeDimConfirm === 2) {
       if (dim2Key) setRows(prev => prev.map(r => dim2Key && r.variantValues[dim2Key] ? { ...r, removed: true } : r))
+      setRows(prev => restoreRowsDroppedForDim2(prev, dim1Key, dim1Options))
       setShowDim2(false); setDim2Key(''); setDim2Options([])
     }
     setRemoveDimConfirm(null)
@@ -240,7 +245,7 @@ export function useProductEdit(): UseProductEditResult {
         const created = await createMutation.mutateAsync(buildCreatePayload(values, brand, dim1Key, dim2Key, dim1Options, dim2Options))
         productId = (created as { id: string }).id
       }
-    } catch { toast.error(isEditing ? 'Failed to save product' : 'Failed to create product'); setIsSaving(false); return }
+    } catch (err) { toast.error(serverMessage(err as ApiError, isEditing ? 'Failed to save product' : 'Failed to create product')); setIsSaving(false); return }
     try {
       if (pendingDimImageDeletions.length > 0 && id) {
         await Promise.allSettled(pendingDimImageDeletions.map(({ dimKey, dimValue }) => deleteDimensionImageMutation.mutateAsync({ dimKey, dimValue })))
@@ -259,7 +264,7 @@ export function useProductEdit(): UseProductEditResult {
       if (dimStructureChanged) toast.warning('Struktur variasi berubah — listing Shopee mungkin perlu disinkronkan ulang')
       toast.success(isEditing ? 'Product saved' : 'Product created')
       navigate(`/inventory/products/${productId}`)
-    } catch { toast.error('Info produk tersimpan. Gagal menyimpan varian — coba lagi.') }
+    } catch (err) { toast.error(`Info produk tersimpan. Gagal menyimpan varian — ${serverMessage(err as ApiError, 'coba lagi.')}`) }
     finally { setIsSaving(false) }
   }
 

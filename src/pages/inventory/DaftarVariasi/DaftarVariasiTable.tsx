@@ -107,12 +107,10 @@ export function DaftarVariasiTable({
           </tr>
         </thead>
         <tbody>
-          {isEditing && (
-            <TerapkanRow
-              colSpan={terapkanColSpan + (isEditing ? 1 : 0) + 1}
-              onApply={(price) => onBulkFillPrice(price)}
-            />
-          )}
+          <TerapkanRow
+            colSpan={terapkanColSpan + (isEditing ? 1 : 0) + 1}
+            onApply={(price) => onBulkFillPrice(price)}
+          />
           {grouped.map(({ dim1Value, rows: groupRows, isOrphaned }) => {
             if (groupRows.length === 0) return null
 

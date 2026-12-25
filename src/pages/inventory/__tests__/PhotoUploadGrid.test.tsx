@@ -116,7 +116,7 @@ it.each([
   { message: 'Failed to delete photo', mutation: deletePhoto, change: removeFirstPhoto },
   { message: 'Failed to reorder photos', mutation: reorderPhotos, change: moveFirstPhotoToSecond },
 ])('shows "$message" and preserves the displayed photos', async ({ message, mutation, change }) => {
-  mutation.mockRejectedValueOnce(new Error('Unavailable'))
+  mutation.mockRejectedValueOnce({ status: 500, message: 'An unexpected error occurred.' })
   renderGrid([frontPhoto, backPhoto])
 
   await change()

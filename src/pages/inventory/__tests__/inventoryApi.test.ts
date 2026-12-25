@@ -76,7 +76,8 @@ describe('inventory requests', () => {
 
     const reduction = { variant_id: 'variant-red', warehouse_id: 'warehouse-1', type: 'min', qty: 12, reason: 'adjustment' } as const
     await expect(adjustStock([reduction])).rejects.toEqual({
-      status: 400, message: 'Validation failed.', fieldErrors: { error: 'Insufficient costed stock.' },
+      status: 400, message: 'Insufficient costed stock.', fieldErrors: { error: 'Insufficient costed stock.' },
+      body: { error: 'Insufficient costed stock.' },
     })
     expect(body).toEqual([reduction])
   })

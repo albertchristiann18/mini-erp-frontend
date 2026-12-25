@@ -79,6 +79,8 @@ export interface ProductVariant {
   photo_url: string | null
   base_price: number
   current_cogs?: number
+  unit_stock_cost?: string
+  stock_cost_total?: string
   total_available_qty: number
   total_incoming_qty: number
   is_active: boolean
@@ -192,6 +194,8 @@ export interface InventorySummaryVariant {
   total_qty: number
   warehouse_stocks: Record<string, number>
   current_cogs: number
+  unit_stock_cost: string
+  stock_cost_total: string
   latest_layer_unit_cost?: string | null
   base_price: number
 }

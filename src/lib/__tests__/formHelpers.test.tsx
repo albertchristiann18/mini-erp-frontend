@@ -35,6 +35,16 @@ describe('applyApiErrors', () => {
     expect(setError).toHaveBeenCalledTimes(2)
   })
 
+  it('leaves a general error to the caller and still sets the other fields', () => {
+    const setError = vi.fn()
+    const shown = applyApiErrors({ setError }, {
+      status: 400, message: 'Refused.', fieldErrors: { error: 'Refused.', amount: 'Too high.' },
+    })
+
+    expect(setError.mock.calls).toEqual([['amount', { type: 'server', message: 'Too high.' }]])
+    expect(shown).toBe(false)
+  })
+
   it('does not call setError when fieldErrors is absent', () => {
     const setError = vi.fn()
     const form = { setError } as unknown as Parameters<typeof applyApiErrors>[0]

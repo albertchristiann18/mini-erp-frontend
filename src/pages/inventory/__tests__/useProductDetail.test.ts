@@ -258,7 +258,7 @@ describe('price-edit state machine', () => {
   })
 
   it('handleSavePrices failure: toasts error and does not reset', async () => {
-    const mockMutateAsync = vi.fn().mockRejectedValue(new Error('server error'))
+    const mockMutateAsync = vi.fn().mockRejectedValue({ status: 500, message: 'An unexpected error occurred.' })
     vi.mocked(useSaveVariants).mockReturnValue({ mutateAsync: mockMutateAsync, isPending: false } as never)
     vi.mocked(useProduct).mockReturnValue({
       data: { ...baseProduct, variants: [activeVariant] },
@@ -318,7 +318,7 @@ describe('supplier-link edit', () => {
   })
 
   it('handleSaveSupplierLink on failure: toasts error, keeps dialog open', async () => {
-    const mockMutateAsync = vi.fn().mockRejectedValue(new Error('network'))
+    const mockMutateAsync = vi.fn().mockRejectedValue({ status: 500, message: 'An unexpected error occurred.' })
     vi.mocked(useUpdateProductSupplier).mockReturnValue({
       mutateAsync: mockMutateAsync,
       isPending: false,

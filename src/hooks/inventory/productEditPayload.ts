@@ -67,8 +67,9 @@ export function suggestSku(
   categoryCode?: string,
 ): string {
   const parts: string[] = []
-  if (categoryCode) parts.push(categoryCode.toUpperCase())
-  if (productSku) parts.push(productSku.toUpperCase())
+  // The product code already starts with the category code.
+  const prefix = productSku || categoryCode
+  if (prefix) parts.push(prefix.toUpperCase())
   for (const dim of dims) {
     const valId = vv[dim.id]
     if (valId) parts.push(valId.toUpperCase().replace(/[^A-Z0-9]/g, ''))
@@ -114,6 +115,16 @@ export function makeNewRowsForDim2(
     }
   }
   return newRows
+}
+
+/** Rows without a second value are replaced by the combinations; rows with stock stay. */
+export function dropRowsWithoutDim2(rows: VariantRow[], dim2Key: string): VariantRow[] {
+  return rows.map(r => !r.removed && !r.hasStock && !r.variantValues[dim2Key] ? { ...r, removed: true, droppedForDim2: true } : r)
+}
+
+export function restoreRowsDroppedForDim2(rows: VariantRow[], dim1Key: string, dim1Options: string[]): VariantRow[] {
+  // The mark is cleared even when the row stays removed, so a later round cannot restore a duplicate.
+  return rows.map(r => r.droppedForDim2 ? { ...r, removed: !dim1Options.includes(r.variantValues[dim1Key]), droppedForDim2: false } : r)
 }
 
 // ─── Dimension image mutation handler factories ───────────────────────────────

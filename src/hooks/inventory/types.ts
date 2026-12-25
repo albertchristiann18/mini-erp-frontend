@@ -13,6 +13,8 @@ export type VariantRow = {
   total_available_qty: number
   hasStock: boolean
   removed: boolean
+  /** Removed only because Variasi 2 got its first options; comes back if they all go. */
+  droppedForDim2?: boolean
   photoUrl: string | null
   pendingPhoto: File | null
 }

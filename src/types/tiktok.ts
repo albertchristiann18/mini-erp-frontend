@@ -4,7 +4,6 @@ export interface TikTokShop {
   shop_id: string
   shop_name: string
   app_key: string
-  access_token: string
   refresh_token: string
   token_expires_at: string | null
   is_active: boolean

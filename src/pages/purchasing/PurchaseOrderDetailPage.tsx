@@ -229,6 +229,7 @@ export default function PurchaseOrderDetailPage() {
           </div>
         </div>
         <div className="overflow-x-auto">
+          {!isCreating && vm.editMode && !po?.editable_fields?.order_detail?.includes('unit_price_foreign') && <p className="px-6 pt-3 text-xs text-muted-foreground">Unit price can only be changed in Draft.</p>}
           {vm.editMode && vm.receivingStock && <div className="px-6 py-3"><ReceiptDateField value={vm.receiptDate} onChange={vm.setReceiptDate} /></div>}
           <OrderItemsTable po={po} isCreating={isCreating} editMode={vm.editMode} groupBy={vm.groupBy}
             hasDiscount={vm.hasDiscount} deletedDetailIds={vm.deletedDetailIds} newItems={vm.newItems}

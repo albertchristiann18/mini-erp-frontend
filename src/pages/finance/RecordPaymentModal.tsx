@@ -12,7 +12,7 @@ import { toast } from '../../lib/toast'
 import { applyApiErrors } from '../../lib/formHelpers'
 import { formatIDR } from '../../lib/utils'
 import { jakartaDay } from '../../hooks/finance/financePeriod'
-import type { ApiError } from '../../lib/errors'
+import { serverMessage, type ApiError } from '../../lib/errors'
 
 const schema = z.object({
   amount: z.number().min(1, 'Amount must be > 0'),
@@ -54,9 +54,8 @@ export function RecordPaymentModal({ open, onClose, apId, remainingAmount }: Pro
       toast.success('Payment recorded')
       handleClose()
     } catch (err) {
-      applyApiErrors(form, err as ApiError)
-      if (!(err as ApiError).fieldErrors) {
-        toast.error('Failed to record payment')
+      if (!applyApiErrors(form, err as ApiError)) {
+        toast.error(serverMessage(err as ApiError, 'Failed to record payment'))
       }
     }
   }

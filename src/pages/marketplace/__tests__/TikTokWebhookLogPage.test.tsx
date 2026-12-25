@@ -9,7 +9,7 @@ import TikTokWebhookLogPage from '../tiktok/TikTokWebhookLogPage'
 
 registerApiServer()
 
-const url = `${apiBaseUrl}/api/tiktok/webhook-logs/`
+const url = `${apiBaseUrl}/tiktok/webhook-logs/`
 const log: TikTokWebhookLog = {
   id: 'log-1',
   shop: null,

@@ -1871,7 +1871,7 @@ it('keeps the selected purchase invoice ready when saving fails and submits it a
   expect(screen.getByText('✓ Ready')).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Save' }))
 
-  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to save'))
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Network error'))
   expect(screen.getByText('✓ Ready')).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Save' }))
   await screen.findByRole('button', { name: 'Edit' })
@@ -1976,4 +1976,43 @@ it('shows the created line once, in view mode, after moving from /new to the new
   expect(screen.getAllByText(/Red Variant/)).toHaveLength(1)
   expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+})
+
+it('says that Received Date is required while it blocks Save', async () => {
+  const user = userEvent.setup()
+  mockIsStaff = true
+  vi.mocked(useParams).mockReturnValue({ id: 'po-1' })
+  vi.mocked(usePurchaseOrder).mockReturnValue(hookResult({
+    ...basePo, status: 'DELIVERED', editable_fields: { header: [], order_detail: ['received_qty'] },
+    order_details: [{ ...commissionDetail, id: 'receipt-1', product_variant_name: 'New Batch', received_qty: 0 }],
+  }))
+  renderPage()
+  await user.click(screen.getByRole('button', { name: 'Edit' }))
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Received qty for New Batch' }), { target: { value: '10' } })
+
+  const date = screen.getByLabelText('Received Date')
+  expect(date).toHaveAttribute('aria-invalid', 'true')
+  expect(date).toHaveAccessibleDescription('Received Date is required.')
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+
+  fireEvent.change(date, { target: { value: '2026-05-12' } })
+  expect(screen.queryByText('Received Date is required.')).not.toBeInTheDocument()
+})
+
+it.each([
+  ['ORDERED', ['ordered_qty'], 1],
+  ['DRAFT', ['ordered_qty', 'unit_price_foreign'], 0],
+] as const)('explains a locked unit price on an %s order in edit mode', async (status, fields, shown) => {
+  const user = userEvent.setup()
+  mockIsStaff = true
+  vi.mocked(useParams).mockReturnValue({ id: 'po-1' })
+  vi.mocked(usePurchaseOrder).mockReturnValue(hookResult({
+    ...basePo, status, editable_fields: { header: [], order_detail: [...fields] },
+    order_details: [{ ...commissionDetail, id: 'line-1' }],
+  }))
+  renderPage()
+  const reason = 'Unit price can only be changed in Draft.'
+  expect(screen.queryByText(reason)).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Edit' }))
+  expect(screen.queryAllByText(reason)).toHaveLength(shown)
 })
