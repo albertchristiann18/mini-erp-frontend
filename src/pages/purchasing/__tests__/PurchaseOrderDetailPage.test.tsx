@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { vi, it, expect, beforeEach, describe } from 'vitest'
 import type { ComponentProps } from 'react'
 import PurchaseOrderDetailPage from '../PurchaseOrderDetailPage'
-import type { VariantSearchSelect } from '../VariantSearchSelect'
+import type { VariantSearchSelect } from '../../../components/ui/VariantSearchSelect'
 import { apiBaseUrl, registerBrowserBlobServer } from '../../../test/apiHookTestUtils'
 import { idleMutation, queryLoading, queryPending, querySuccess } from '../../../test/queryHookFixtures'
 import { server } from '../../../test/mswServer'
@@ -54,7 +54,7 @@ vi.mock('../../../contexts/AuthContext', () => ({
   useAuth: vi.fn(() => ({ user: { is_staff: mockIsStaff } })),
 }))
 
-vi.mock('../VariantSearchSelect', () => ({
+vi.mock('../../../components/ui/VariantSearchSelect', () => ({
   VariantSearchSelect: ({ onSelect, selectedLabel }: Pick<ComponentProps<typeof VariantSearchSelect>, 'onSelect' | 'selectedLabel'>) => (
     <div data-testid="variant-search-select" onClick={() =>
       onSelect('v1', 'Red Variant (RED-001)', 'prod-1', 'Product A', null, null, ...mockVariantPriceHistory)}

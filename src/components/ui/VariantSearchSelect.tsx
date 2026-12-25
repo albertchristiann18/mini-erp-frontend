@@ -1,8 +1,9 @@
 import { useState, useRef, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, Search } from 'lucide-react'
-import { Input } from '../../components/ui/input'
-import { Button } from '../../components/ui/button'
+import { Input } from './input'
+import { Button } from './button'
+import { ErrorState } from './queryPrimitives'
 import { cn } from '../../lib/utils'
 import { useVariantSearch } from '../../hooks/api/inventory'
 import { QuickCreateProductModal } from './QuickCreateProduct'
@@ -25,9 +26,11 @@ interface Props {
   placeholder?: string
   excludeVariantIds?: Set<string>
   supplierId?: string
+  showProductName?: boolean
+  hideNewProduct?: boolean
 }
 
-export function VariantSearchSelect({ value, selectedLabel: externalSelectedLabel, onSelect, onQuickCreated, placeholder = 'Select variant', excludeVariantIds, supplierId }: Props) {
+export function VariantSearchSelect({ value, selectedLabel: externalSelectedLabel, onSelect, onQuickCreated, placeholder = 'Select variant', excludeVariantIds, supplierId, showProductName, hideNewProduct }: Props) {
   const [open, setOpen] = useState(false)
   const [searchInput, setSearchInput] = useState('')
   const [activeSearch, setActiveSearch] = useState('')
@@ -37,6 +40,7 @@ export function VariantSearchSelect({ value, selectedLabel: externalSelectedLabe
   const [dropdownPos, setDropdownPos] = useState<{ top: number; left: number; width: number }>({ top: 0, left: 0, width: 288 })
   const containerRef = useRef<HTMLDivElement>(null)
   const dropdownRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -48,8 +52,21 @@ export function VariantSearchSelect({ value, selectedLabel: externalSelectedLabe
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [open])
 
+  // Window capture runs before the surrounding dialog's document listener, so Escape closes only the picker.
+  useEffect(() => {
+    if (!open) return
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      setOpen(false)
+      triggerRef.current?.focus()
+    }
+    window.addEventListener('keydown', handleEscape, true)
+    return () => window.removeEventListener('keydown', handleEscape, true)
+  }, [open])
 
-  const { data, isLoading } = useVariantSearch(
+  const { data, isLoading, isError, refetch } = useVariantSearch(
     {
       search: activeSearch || undefined,
       page_size: 10,
@@ -75,18 +92,24 @@ export function VariantSearchSelect({ value, selectedLabel: externalSelectedLabe
     lastUnitPriceForeign: string | null, lastCurrency: string | null,
     lastDiscountedUnitPriceForeign: string | null,
   ) => {
-    setInternalSelectedLabel(label)
+    setInternalSelectedLabel(showProductName ? `${productName} · ${label}` : label)
     onSelect(id, label, productId, productName, productSupplierLink, productPhotoUrl,
       lastUnitPriceForeign, lastCurrency, lastDiscountedUnitPriceForeign)
     setOpen(false)
     setSearchInput('')
     setActiveSearch('')
+    triggerRef.current?.focus()
   }
+
+  const label = value ? (internalSelectedLabel || externalSelectedLabel || placeholder) : placeholder
 
   return (
     <div ref={containerRef} className="relative">
       <button
+        ref={triggerRef}
         type="button"
+        aria-haspopup="dialog"
+        aria-expanded={open}
         className={cn(
           'flex h-7 w-full items-center justify-between gap-1 rounded-md border px-2 text-xs',
           'bg-background hover:bg-accent transition-colors',
@@ -111,16 +134,17 @@ export function VariantSearchSelect({ value, selectedLabel: externalSelectedLabe
           setOpen(o => !o)
         }}
       >
-        <span className="truncate">{value ? (internalSelectedLabel || externalSelectedLabel || placeholder) : placeholder}</span>
+        <span className="truncate" title={label}>{label}</span>
         <ChevronDown className="h-3 w-3 shrink-0 opacity-50" />
       </button>
 
       {open && createPortal(
-        <div ref={dropdownRef} style={{ position: portalTarget ? 'absolute' : 'fixed', top: dropdownPos.top, left: dropdownPos.left, width: dropdownPos.width, zIndex: 9999 }} className="rounded-md border bg-card shadow-lg">
+        <div ref={dropdownRef} role="dialog" aria-label="Choose variant" style={{ position: portalTarget ? 'absolute' : 'fixed', top: dropdownPos.top, left: dropdownPos.left, width: dropdownPos.width, zIndex: 9999 }} className="rounded-md border bg-card shadow-lg">
           <div className="flex gap-1 border-b p-2">
             <Input
               className="h-7 text-xs"
               placeholder="Search name or SKU..."
+              aria-label="Search variants"
               value={searchInput}
               onChange={e => setSearchInput(e.target.value)}
               onKeyDown={handleKeyDown}
@@ -131,6 +155,7 @@ export function VariantSearchSelect({ value, selectedLabel: externalSelectedLabe
               size="icon"
               variant="outline"
               className="h-7 w-7 shrink-0"
+              aria-label="Search"
               onClick={handleSearch}
             >
               <Search className="h-3 w-3" />
@@ -139,6 +164,8 @@ export function VariantSearchSelect({ value, selectedLabel: externalSelectedLabe
           <div className="max-h-48 overflow-y-auto">
             {isLoading ? (
               <div className="px-3 py-2 text-xs text-muted-foreground">Loading...</div>
+            ) : isError ? (
+              <ErrorState error={{ status: 0, message: 'Could not load variants.' }} onRetry={() => refetch()} className="gap-1 py-2" />
             ) : variants.length === 0 ? (
               <div className="px-3 py-2 text-xs text-muted-foreground">No variants found</div>
             ) : (
@@ -167,44 +194,48 @@ export function VariantSearchSelect({ value, selectedLabel: externalSelectedLabe
               ))
             )}
           </div>
-          <div className="border-t p-2">
-            <button
-              type="button"
-              className="w-full px-3 py-1.5 text-left text-xs text-primary hover:bg-accent transition-colors flex items-center gap-1"
-              onClick={() => { setOpen(false); setQuickCreateOpen(true) }}
-            >
-              <span>+</span> New product
-            </button>
-          </div>
+          {!hideNewProduct && (
+            <div className="border-t p-2">
+              <button
+                type="button"
+                className="w-full px-3 py-1.5 text-left text-xs text-primary hover:bg-accent transition-colors flex items-center gap-1"
+                onClick={() => { setOpen(false); setQuickCreateOpen(true) }}
+              >
+                <span>+</span> New product
+              </button>
+            </div>
+          )}
         </div>,
         portalTarget ?? document.body
       )}
 
-      <QuickCreateProductModal
-        open={quickCreateOpen}
-        onClose={() => setQuickCreateOpen(false)}
-        supplierId={supplierId}
-        onCreated={(variants) => {
-          if (variants.length === 0) {
+      {!hideNewProduct && (
+        <QuickCreateProductModal
+          open={quickCreateOpen}
+          onClose={() => setQuickCreateOpen(false)}
+          supplierId={supplierId}
+          onCreated={(variants) => {
+            if (variants.length === 0) {
+              setQuickCreateOpen(false)
+              return
+            }
+            const enrichedVariants = variants.map(v => ({
+              ...v,
+              lastUnitPriceForeign: null as string | null,
+              lastCurrency: null as string | null,
+              lastDiscountedUnitPriceForeign: null as string | null,
+            }))
+            if (onQuickCreated) {
+              onQuickCreated(enrichedVariants)
+            } else {
+              const first = enrichedVariants[0]
+              setInternalSelectedLabel(first.label)
+              onSelect(first.id, first.label, first.productId, first.productName, first.productSupplierLink, first.productPhotoUrl, null, null, null)
+            }
             setQuickCreateOpen(false)
-            return
-          }
-          const enrichedVariants = variants.map(v => ({
-            ...v,
-            lastUnitPriceForeign: null as string | null,
-            lastCurrency: null as string | null,
-            lastDiscountedUnitPriceForeign: null as string | null,
-          }))
-          if (onQuickCreated) {
-            onQuickCreated(enrichedVariants)
-          } else {
-            const first = enrichedVariants[0]
-            setInternalSelectedLabel(first.label)
-            onSelect(first.id, first.label, first.productId, first.productName, first.productSupplierLink, first.productPhotoUrl, null, null, null)
-          }
-          setQuickCreateOpen(false)
-        }}
-      />
+          }}
+        />
+      )}
     </div>
   )
 }
