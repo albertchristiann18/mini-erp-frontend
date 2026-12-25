@@ -11,6 +11,7 @@ import { authSession, queryError, queryLoading, queryPending, querySuccess } fro
 import type { AvgSalesResult, PaginatedResponse, ProductVariant } from '../../../types/inventory'
 import type { SalesOrder, SalesOrderSummary } from '../../../types/sales'
 import { salesOrderFixture } from '../../../test/salesOrderFixture'
+import { jakartaDay } from '../../../hooks/finance/financePeriod'
 
 vi.mock('../../../hooks/api/useSales', () => ({
   useSalesOrdersFiltered: vi.fn(),
@@ -168,14 +169,14 @@ it('offers a retry instead of false zeros when the summary fails, keeping the or
   await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
   expect(retry).toHaveBeenCalledOnce()
   expect(screen.getByText('ORD-001')).toBeInTheDocument()
-  expect(screen.getByDisplayValue(new Date().toISOString().slice(0, 10))).toBeInTheDocument()
+  expect(screen.getByDisplayValue(jakartaDay(new Date().toISOString()))).toBeInTheDocument()
 })
 
 it('asks for the summary and the list with the newly chosen dates', () => {
   serveOrders(mockOrders)
   renderPage()
 
-  fireEvent.change(screen.getByDisplayValue(new Date().toISOString().slice(0, 10)), { target: { value: '2030-01-31' } })
+  fireEvent.change(screen.getByDisplayValue(jakartaDay(new Date().toISOString())), { target: { value: '2030-01-31' } })
 
   expect(vi.mocked(useSalesOrderSummary).mock.lastCall?.[0]).toEqual({
     date_from: expect.any(String), date_to: '2030-01-31',
@@ -262,6 +263,16 @@ it('retries an unavailable SKU report and switches to a seven-day sales window',
   expect(screen.getByRole('row', { name: /SKU-001-M.*14.*2\.00/ })).toBeVisible()
   await user.click(screen.getByRole('button', { name: '30 days' }))
   expect(screen.getByRole('columnheader', { name: 'Total Sold (30d)' })).toBeVisible()
+})
+
+it('asks for the last 30 Jakarta days just after midnight in Jakarta', () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-24T18:00:00Z'))
+  serveOrders([])
+  renderPage()
+  vi.useRealTimers()
+
+  expect(vi.mocked(useSalesOrderSummary).mock.lastCall?.[0]).toEqual({ date_from: '2026-11-25', date_to: '2026-12-25' })
 })
 
 function serveOrders(results: SalesOrder[]) {

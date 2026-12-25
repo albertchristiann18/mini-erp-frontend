@@ -11,6 +11,7 @@ import { Pagination } from '../../components/Pagination'
 import { PlatformBadge } from '../../components/ui/PlatformBadge'
 import { OrderNumber } from '../../components/ui/OrderNumber'
 import { formatIDR, formatDate } from '../../lib/utils'
+import { jakartaDay } from '../../hooks/finance/financePeriod'
 import { Loading, ErrorState, Empty, QueryState } from '../../components/ui/queryPrimitives'
 import { useSalesOrdersFiltered, useSalesOrderSummary } from '../../hooks/api/useSales'
 import { useAvgSales, useAllVariants } from '../../hooks/api/inventory'
@@ -24,14 +25,12 @@ const statusVariant: Record<SOStatus, BadgeProps['variant']> = {
 }
 
 function defaultDateFrom(): string {
-  const d = new Date()
-  d.setDate(d.getDate() - 30)
-  return d.toISOString().slice(0, 10)
+  return jakartaDay(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString())
 }
 
 export default function SalesDashboardPage() {
   const [dateFrom, setDateFrom] = useState(defaultDateFrom())
-  const [dateTo, setDateTo] = useState(new Date().toISOString().slice(0, 10))
+  const [dateTo, setDateTo] = useState(jakartaDay(new Date().toISOString()))
   const [statusFilter, setStatusFilter] = useState<SOStatus | 'ALL'>('ALL')
   const [platformFilter, setPlatformFilter] = useState<'ALL' | 'SHOPEE' | 'TIKTOK' | 'MANUAL'>('ALL')
   const [page, setPage] = useState(1)

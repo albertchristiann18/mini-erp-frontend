@@ -16,6 +16,6 @@ export function formatIDR(amount: number | `${number}`, maximumFractionDigits?: 
 
 export function formatDate(dateStr: string): string {
   return new Date(dateStr).toLocaleDateString('id-ID', {
-    day: '2-digit', month: 'short', year: 'numeric',
+    day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta',
   })
 }
