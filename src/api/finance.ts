@@ -4,7 +4,7 @@ import type {
   DashboardKPIs, ExpenseSummary,
   FinanceCutoff, FinanceScopeOptions, RecapFilters, RecapListing,
   FinanceCashAccount, FinanceOpenings, FinanceOpeningsWrite, FinanceSubcategory, RecapRow, RecapWrite, PnlReportHeader,
-  PnlIncomeStatement, PnlSalesExpenses, PnlPerformance, FinanceScope, CogsListing, FinancialPosition, FinancePeriodCloseCheck, FinancePeriodCloseWrite,
+  PnlIncomeStatement, PnlSalesExpenses, PnlPerformance, FinanceScope, CogsListing, FinancialPosition, FinancePeriodCloseCheck, FinancePeriodCloseWrite, FinancePeriodHistory, FinancePeriodReopenWrite,
 } from '../types/finance'
 import type { PaginatedResponse } from '../types/inventory'
 import type { HeldShopeeOrder, ShopeeIncomeHold, ShopeeUploadResult } from '../types/finance'
@@ -68,7 +68,10 @@ export const getFinancePeriodCloseCheck = (scope: FinanceScope, period: string) 
 export const closeFinancePeriod = (payload: FinancePeriodCloseWrite) =>
   http.post<PnlReportHeader & { warnings: FinancePeriodCloseCheck['warnings'] }>('/finance/periods/close/', payload)
 
-export const reopenFinancePeriod = (payload: { entity: string; period: string }) =>
+export const getFinancePeriodHistory = (scope: FinanceScope, period: string) =>
+  http.get<FinancePeriodHistory>('/finance/periods/history/', { params: { scope, period } })
+
+export const reopenFinancePeriod = (payload: FinancePeriodReopenWrite) =>
   http.post<void>('/finance/periods/reopen/', payload)
 
 export const getPnlIncomeStatement = (scope: FinanceScope, period: string) =>
