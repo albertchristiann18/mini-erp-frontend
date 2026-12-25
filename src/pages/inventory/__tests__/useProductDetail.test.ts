@@ -145,6 +145,23 @@ describe('derived values', () => {
     expect(result.current.dims[1].name).toBe('color')
   })
 
+  it.each([
+    ['dim keys set', 'Ukuran', 'Warna', ['Ukuran', 'Warna']],
+    ['empty keys', '', '', ['Warna', 'Ukuran']],
+    ['a key not in variant_options', 'Bahan', 'Ukuran', ['Warna', 'Ukuran']],
+  ])('orders dims by dim1_key then dim2_key: %s', (_case, dim1_key, dim2_key, expected) => {
+    vi.mocked(useProduct).mockReturnValue({
+      data: { ...baseProduct, variant_options: { Warna: ['Red'], Ukuran: ['S'] }, dim1_key, dim2_key },
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    } as never)
+
+    const { result } = renderHook(() => useProductDetail(), { wrapper })
+    expect(result.current.dims.map(d => d.name)).toEqual(expected)
+  })
+
   it('returns empty dims when variant_options is empty', () => {
     const { result } = renderHook(() => useProductDetail(), { wrapper })
     expect(result.current.dims).toHaveLength(0)

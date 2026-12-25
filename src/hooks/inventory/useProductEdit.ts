@@ -26,7 +26,7 @@ import {
 } from '../api/inventory'
 import { toast } from '../../lib/toast'
 import type { ProductPhoto, DimensionImage } from '../../types/inventory'
-import type { SaveVariantsPayload, SaveVariantItem } from '../../api/inventory'
+import type { SaveVariantsPayload } from '../../api/inventory'
 import { serverMessage, type ApiError } from '../../lib/errors'
 import type { VariantRow } from './types'
 import {
@@ -39,6 +39,7 @@ import {
   hasDimStructureChanged,
   buildUpdatePayload,
   buildCreatePayload,
+  buildVariantItems,
   makeNewRowsForDim1,
   makeNewRowsForDim2,
   dropRowsWithoutDim2,
@@ -160,7 +161,7 @@ export function useProductEdit(): UseProductEditResult {
     field: 'sku_variant_code' | 'base_price',
     value: string | number,
   ) => {
-    setRows(prev => prev.map((r, i) => (i === idx ? { ...r, [field]: value } : r)))
+    setRows(prev => prev.map((r, i) => (i === idx ? { ...r, [field]: value, ...(field === 'sku_variant_code' ? { skuTyped: true } : {}) } : r)))
   }
 
   const handleDim1OptionsChange = (newOptions: string[]) => {
@@ -174,7 +175,8 @@ export function useProductEdit(): UseProductEditResult {
     const added = newOptions.filter(o => !dim1Options.includes(o))
     setDim1Options(newOptions)
     if (added.length > 0) {
-      const newRows = makeNewRowsForDim1(added, rows, dim1Key, dim2Key, newOptions, dim2Options, product?.sku_code ?? '', selectedCategoryCode)
+      const kept = rows.filter(r => !removed.includes(r.variantValues[dim1Key] ?? ''))
+      const newRows = makeNewRowsForDim1(added, kept, dim1Key, dim2Key, newOptions, dim2Options, product?.sku_code ?? '', selectedCategoryCode)
       if (newRows.length > 0) setRows(prev => [...prev, ...newRows])
     }
   }
@@ -190,7 +192,8 @@ export function useProductEdit(): UseProductEditResult {
     const added = newOptions.filter(o => !dim2Options.includes(o))
     setDim2Options(newOptions)
     if (added.length > 0) {
-      const newRows = makeNewRowsForDim2(added, rows, dim1Key, dim2Key, dim1Options, newOptions, product?.sku_code ?? '', selectedCategoryCode)
+      const kept = rows.filter(r => !removed.includes(r.variantValues[dim2Key] ?? ''))
+      const newRows = makeNewRowsForDim2(added, kept, dim1Key, dim2Key, dim1Options, newOptions, product?.sku_code ?? '', selectedCategoryCode)
       if (newRows.length > 0) setRows(prev => [...prev, ...newRows])
       if (dim2Options.length === 0 && dim1Options.length > 0) setRows(prev => dropRowsWithoutDim2(prev, dim2Key))
     }
@@ -238,12 +241,14 @@ export function useProductEdit(): UseProductEditResult {
       : false
     setIsSaving(true)
     let productId = id ?? ''
+    let newProductSku: string | undefined
     try {
       if (isEditing) {
         await updateMutation.mutateAsync({ id: productId, data: buildUpdatePayload(values, brand, product?.specifications as Record<string, string> | undefined, dim1Key, dim2Key, dim1Options, dim2Options) })
       } else {
         const created = await createMutation.mutateAsync(buildCreatePayload(values, brand, dim1Key, dim2Key, dim1Options, dim2Options))
-        productId = (created as { id: string }).id
+        productId = created.id
+        newProductSku = created.sku_code
       }
     } catch (err) { toast.error(serverMessage(err as ApiError, isEditing ? 'Failed to save product' : 'Failed to create product')); setIsSaving(false); return }
     try {
@@ -255,7 +260,7 @@ export function useProductEdit(): UseProductEditResult {
       if (dim1Key) variantOptionsForSave[dim1Key] = dim1Options
       if (dim2Key) variantOptionsForSave[dim2Key] = dim2Options
       const activeRows = rows.filter(r => !r.removed)
-      const variantsPayload: SaveVariantsPayload = { variant_options: variantOptionsForSave, variants: activeRows.map(r => ({ ...(r.id ? { id: r.id } : {}), variant_values: r.variantValues, sku_variant_code: r.sku_variant_code, base_price: r.base_price })) as SaveVariantItem[] }
+      const variantsPayload: SaveVariantsPayload = { variant_options: variantOptionsForSave, variants: buildVariantItems(activeRows, newProductSku, dim1Key, dim2Key) }
       // Saving an empty list on a new product would deactivate the server's Default variant.
       if (isEditing) await saveMutation.mutateAsync(variantsPayload)
       else if (activeRows.length > 0) await saveAnyVariantsMutation.mutateAsync({ productId, data: variantsPayload })

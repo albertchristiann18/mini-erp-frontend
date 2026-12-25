@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react'
-import { useCreateProduct, useSuppliers, useUploadAnyProductPhoto } from '../api/inventory'
+import { useCreateProduct, useActiveSuppliers, useUploadAnyProductPhoto } from '../api/inventory'
 import { useAuth } from '../../contexts/AuthContext'
 import { toast } from '../../lib/toast'
 import { isSkuConflictError, buildVariantsPayload, validateQuickCreateForm } from './quickCreateProductHelpers'
@@ -20,8 +20,7 @@ export function useQuickCreateProduct({
   const { user } = useAuth()
   const createProductMutation = useCreateProduct()
   const uploadPhotoMutation = useUploadAnyProductPhoto()
-  const { data: suppliersData } = useSuppliers({ active_only: 'true' })
-  const supplierOptions = suppliersData?.results ?? []
+  const { data: supplierOptions = [] } = useActiveSuppliers()
 
   // Simple field state
   const [productName, setProductName] = useState('')

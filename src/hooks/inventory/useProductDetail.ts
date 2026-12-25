@@ -105,7 +105,7 @@ export function useProductDetail(): UseProductDetailResult {
   const variants = product?.variants ?? []
   const photos = product?.photos ?? []
   const rawOpts = product?.variant_options as Record<string, string[]> | undefined
-  const dims = buildDims(rawOpts)
+  const dims = buildDims(rawOpts, product?.dim1_key, product?.dim2_key)
   const activeVariants = variants.filter(v => v.is_active)
   const marketplaceIds = [...new Set(
     variants.flatMap(v => (v.marketplace_listings ?? []).map((l: { marketplace_id: string }) => l.marketplace_id))

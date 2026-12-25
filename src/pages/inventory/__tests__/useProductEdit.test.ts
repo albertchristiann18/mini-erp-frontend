@@ -525,3 +525,125 @@ describe('adding Variasi 2 to existing Variasi 1 rows', () => {
     expect(result.current.rows[0].sku_variant_code).toBe(expected)
   })
 })
+
+describe('price and code of added variants', () => {
+  const saveAny = vi.fn()
+  beforeEach(() => {
+    saveAny.mockReset().mockResolvedValue({})
+    vi.mocked(useParams).mockReturnValue({})
+    vi.mocked(useProduct).mockReturnValue(hookResult(undefined))
+    vi.mocked(useCategories).mockReturnValue(hookResult(mockCategories))
+    vi.mocked(useCreateProduct).mockReturnValue(mutationMock({ mutateAsync: vi.fn().mockResolvedValue({ id: 'new-id', sku_code: 'C1-007' }) }))
+    vi.mocked(useUpdateProduct).mockReturnValue(mutationMock())
+    vi.mocked(useSaveVariants).mockReturnValue(mutationMock())
+    vi.mocked(useSaveAnyVariants).mockReturnValue(mutationMock({ mutateAsync: saveAny }))
+    vi.mocked(useUploadDimensionImage).mockReturnValue(mutationMock())
+    vi.mocked(useDeleteDimensionImage).mockReturnValue(mutationMock())
+  })
+
+  function startWithColors() {
+    const hook = renderHook(() => useProductEdit(), { wrapper })
+    act(() => hook.result.current.form.setValue('category', 'cat1'))
+    act(() => hook.result.current.setDim1Key('Warna'))
+    act(() => hook.result.current.handleDim1OptionsChange(['Red', 'Blue']))
+    return hook
+  }
+  const prices = (rows: ReturnType<typeof useProductEdit>['rows']) => rows.filter(r => !r.removed).map(r => r.base_price)
+  const save = (hook: ReturnType<typeof startWithColors>) =>
+    act(() => hook.result.current.onSubmit({ name: 'N', category: 'cat1', description: 'D'.repeat(25) }))
+  const savedCodes = () => saveAny.mock.calls[0][0].data.variants.map((v: { sku_variant_code: string }) => v.sku_variant_code)
+
+  it('gives a new option the price all rows share', () => {
+    const { result } = startWithColors()
+    act(() => result.current.handleBulkFillPrice(45000))
+    act(() => result.current.handleDim1OptionsChange(['Red', 'Blue', 'Green']))
+    expect(prices(result.current.rows)).toEqual([45000, 45000, 45000])
+  })
+
+  it('gives a new option 0 when the prices differ', () => {
+    const { result } = startWithColors()
+    act(() => result.current.handleRowChange(0, 'base_price', 45000))
+    act(() => result.current.handleDim1OptionsChange(['Red', 'Blue', 'Green']))
+    expect(prices(result.current.rows)).toEqual([45000, 0, 0])
+  })
+
+  it('ignores removed rows when looking for the shared price', () => {
+    const { result } = startWithColors()
+    act(() => result.current.handleRowChange(0, 'base_price', 45000))
+    act(() => result.current.handleRemoveRow(1))
+    act(() => result.current.handleDim1OptionsChange(['Red', 'Blue', 'Green']))
+    expect(prices(result.current.rows)).toEqual([45000, 45000])
+  })
+
+  it('carries the shared price over to the rows of a second dimension', () => {
+    const { result } = startWithColors()
+    act(() => result.current.handleBulkFillPrice(45000))
+    act(() => result.current.setDim2Key('Ukuran'))
+    act(() => result.current.handleDim2OptionsChange(['S', 'M']))
+    expect(prices(result.current.rows)).toEqual([45000, 45000, 45000, 45000])
+  })
+
+  it('puts the new product number into untouched codes and keeps typed ones', async () => {
+    const hook = startWithColors()
+    act(() => hook.result.current.handleRowChange(1, 'sku_variant_code', 'MINE-BLUE'))
+    await save(hook)
+    expect(savedCodes()).toEqual(['C1-007-RED', 'MINE-BLUE'])
+    expect(saveAny.mock.calls[0][0].data.variants[1]).not.toHaveProperty('skuTyped')
+  })
+
+  it('keeps the option part of the code after the dimension is renamed', async () => {
+    const hook = startWithColors()
+    act(() => hook.result.current.setDim1Key('Color'))
+    await save(hook)
+    expect(savedCodes()).toEqual(['C1-007-RED', 'C1-007-BLUE'])
+  })
+
+  it('never gives an option named Default the code of the server placeholder variant', async () => {
+    const hook = startWithColors()
+    act(() => hook.result.current.handleDim1OptionsChange(['Default']))
+    await save(hook)
+    expect(savedCodes()).toEqual(['C1-007-DEFAULT-1'])
+  })
+
+  it('keeps a Default code that has a second option', async () => {
+    const hook = startWithColors()
+    act(() => hook.result.current.handleDim1OptionsChange(['Default']))
+    act(() => hook.result.current.setDim2Key('Warna 2'))
+    act(() => hook.result.current.handleDim2OptionsChange(['Red']))
+    await save(hook)
+    expect(savedCodes()).toEqual(['C1-007-DEFAULT-RED'])
+  })
+
+  it('keeps the variation order when the second variation is named with a number', async () => {
+    const hook = startWithColors()
+    act(() => hook.result.current.setDim2Key('2'))
+    act(() => hook.result.current.handleDim2OptionsChange(['S']))
+    await save(hook)
+    expect(savedCodes()).toEqual(['C1-007-RED-S', 'C1-007-BLUE-S'])
+  })
+
+  it.each([
+    ['first', (vm: ReturnType<typeof useProductEdit>) => vm.setDim1Key('Color')],
+    ['second', (vm: ReturnType<typeof useProductEdit>) => vm.setDim2Key('Size')],
+  ])('keeps the code order when only the %s of two variations is renamed', async (_which, rename) => {
+    const hook = startWithColors()
+    act(() => hook.result.current.setDim2Key('Ukuran'))
+    act(() => hook.result.current.handleDim2OptionsChange(['S']))
+    act(() => rename(hook.result.current))
+    await save(hook)
+    expect(savedCodes()).toEqual(['C1-007-RED-S', 'C1-007-BLUE-S'])
+  })
+
+  it('leaves the codes of an existing product alone', async () => {
+    const saveExisting = vi.fn().mockResolvedValue({})
+    vi.mocked(useParams).mockReturnValue({ id: '123' })
+    vi.mocked(useProduct).mockReturnValue(querySuccess({ ...baseProduct, dim1_key: 'Warna' }))
+    vi.mocked(useSaveVariants).mockReturnValue(mutationMock({ mutateAsync: saveExisting }))
+    const hook = renderHook(() => useProductEdit(), { wrapper })
+    act(() => hook.result.current.handleDim1OptionsChange(['Red']))
+    act(() => hook.result.current.handleRowChange(0, 'sku_variant_code', 'OLD-CODE'))
+    act(() => hook.result.current.handleDim1OptionsChange(['Red', 'Blue']))
+    await save(hook)
+    expect(saveExisting.mock.calls[0][0].variants.map((v: { sku_variant_code: string }) => v.sku_variant_code)).toEqual(['OLD-CODE', 'TST-BLUE'])
+  })
+})

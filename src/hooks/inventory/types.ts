@@ -8,6 +8,8 @@ export type VariantRow = {
   id?: string
   variantValues: Record<string, string>
   sku_variant_code: string
+  /** The user typed the code, so saving must not replace it. */
+  skuTyped?: boolean
   base_price: number
   current_cogs: number
   total_available_qty: number

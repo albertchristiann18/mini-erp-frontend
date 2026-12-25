@@ -68,7 +68,7 @@ function StatusAdvanceModalSession({ open, onClose, po, targetStatus }: Props) {
       const initial: Record<string, string | File> = {}
       for (const cfg of REQUIRED_FIELDS[targetStatus] ?? []) {
         if (cfg.inputType === "file") continue
-        if (cfg.field === "order_details") continue
+        if (cfg.field === "order_details" || cfg.field === "supplier_name") continue
         const val = (po as unknown as Record<string, unknown>)[cfg.field]
         if (val != null && val !== "") {
           initial[cfg.field] = String(val)
@@ -131,7 +131,10 @@ function StatusAdvanceModalSession({ open, onClose, po, targetStatus }: Props) {
       ...(choices[row.detail_id].resolution === "CREDIT" ? { credit_amount: choices[row.detail_id].credit_amount ?? row.shortfall_amount } : {}),
     }))
     for (const [key, value] of Object.entries(formValues)) {
-      if (value !== "" && value !== null && value !== undefined) {
+      // supplier_name holds a picked supplier id; the server fills the name from supplier_id.
+      if (key === "supplier_name") {
+        if (value !== po.supplier_id) payload.supplier_id = value
+      } else if (value !== "" && value !== null && value !== undefined) {
         payload[key] = value
       }
     }
@@ -153,7 +156,7 @@ function StatusAdvanceModalSession({ open, onClose, po, targetStatus }: Props) {
       const apiError = err as ApiError
       const freightMessage = apiError.fieldErrors?.actual_shipping_fee
       if (freightMessage) setFreightError("actual_shipping_fee", { message: freightMessage })
-      else toast.error(apiError.fieldErrors?.short_receipts ?? apiError.fieldErrors?.order_details ?? apiError.message)
+      else toast.error(apiError.fieldErrors?.supplier_name ?? apiError.fieldErrors?.supplier_id ?? apiError.fieldErrors?.short_receipts ?? apiError.fieldErrors?.order_details ?? apiError.message)
     }
   }
 

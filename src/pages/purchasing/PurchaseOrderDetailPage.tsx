@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { usePurchaseOrder, useUpdatePurchaseOrder, useCreatePurchaseOrder, useReplenishment } from '../../hooks/api/usePurchasing'
-import { useWarehouses, useSuppliers, useUploadAnyVariantPhoto } from '../../hooks/api/inventory'
+import { useWarehouses, useActiveSuppliers, useUploadAnyVariantPhoto } from '../../hooks/api/inventory'
 import { useAuth } from '../../contexts/AuthContext'
 import { usePurchaseOrderDetail } from '../../hooks/purchasing/usePurchaseOrderDetail'
 import { getCurrencySymbol, formatForeignAmount } from '../../hooks/purchasing/purchaseOrderDetailHelpers'
@@ -50,8 +50,7 @@ export default function PurchaseOrderDetailPage() {
   const updateMutation = useUpdatePurchaseOrder()
   const { data: warehouseData } = useWarehouses()
   const warehouses = warehouseData?.results ?? []
-  const { data: suppliersData } = useSuppliers({ active_only: 'true' })
-  const suppliers = suppliersData?.results ?? []
+  const { data: suppliers = [] } = useActiveSuppliers()
   const { data: replenishData } = useReplenishment()
   const stockMap = useMemo<Map<string, ReplenishmentItem>>(() => {
     const m = new Map<string, ReplenishmentItem>()

@@ -39,7 +39,7 @@ const mockVariantSearchData: unknown = { results: [], count: 0, next: null, prev
 
 vi.mock('../../../hooks/api/inventory', () => ({
   useWarehouses: vi.fn(() => ({ data: { results: [] } })),
-  useSuppliers: vi.fn(() => ({ data: { results: [] } })),
+  useActiveSuppliers: vi.fn(() => ({ data: [] })),
   useVariantSearch: vi.fn(() => ({ data: mockVariantSearchData, isLoading: false })),
   useUploadAnyVariantPhoto: vi.fn(() => ({
     mutateAsync: vi.fn().mockResolvedValue({ photo_url: 'https://example.com/new-photo.jpg' }),

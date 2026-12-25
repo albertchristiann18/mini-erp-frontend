@@ -18,6 +18,7 @@ import {
   useAdjustStock, useAvgSales, useInventorySummary, useProductVariantStocks,
   useSearchVariantStocks, useStockClosingReport, useStockMovements,
 } from '../../../hooks/api/inventory/stock'
+import { useActiveSuppliers } from '../../../hooks/api/inventory/suppliers'
 import {
   useAllVariants, useProductVariants, useSaveAnyVariants, useSaveVariants, useUpdateVariantPrice, useVariantSearch,
 } from '../../../hooks/api/inventory/variants'
@@ -37,6 +38,22 @@ function pageOf<T>(results: T[]) {
 }
 
 describe('inventory API hooks', () => {
+  it('loads the active suppliers of every page', async () => {
+    const requests: string[] = []
+    server.use(http.get(`${apiBaseUrl}/suppliers/`, ({ request }) => {
+      const url = new URL(request.url)
+      requests.push(url.search)
+      const first = url.searchParams.get('page') === '1'
+      return HttpResponse.json({
+        ...pageOf([{ id: first ? 's1' : 's21' }]),
+        next: first ? `${apiBaseUrl}/suppliers/?page=2` : null,
+      })
+    }))
+    const { result } = renderHook(() => useActiveSuppliers(), { wrapper: createQueryWrapper() })
+    await waitFor(() => expect(result.current.data?.map(s => s.id)).toEqual(['s1', 's21']))
+    expect(requests).toEqual(['?active_only=true&page=1', '?active_only=true&page=2'])
+  })
+
   it('refreshes warehouse stock after adjustment and keeps a search scoped to selected variants', async () => {
     let quantity = 7
     let adjustment: unknown
