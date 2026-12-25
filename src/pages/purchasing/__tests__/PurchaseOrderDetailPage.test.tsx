@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { vi, it, expect, beforeEach, describe } from 'vitest'
 import type { ComponentProps } from 'react'
 import PurchaseOrderDetailPage from '../PurchaseOrderDetailPage'
@@ -88,7 +88,8 @@ vi.mock('../SourcingImportWizard', () => ({
   SourcingImportWizard: () => null,
 }))
 
-import { usePurchaseOrder, useUpdatePurchaseOrder } from '../../../hooks/api/usePurchasing'
+import { usePurchaseOrder, useUpdatePurchaseOrder, useCreatePurchaseOrder } from '../../../hooks/api/usePurchasing'
+import { useWarehouses } from '../../../hooks/api/inventory'
 import { useParams } from 'react-router-dom'
 import { toast } from '../../../lib/toast'
 
@@ -1934,4 +1935,45 @@ it('asks for a batch date when a remarks-only save will book pending units', asy
     has_discount: false,
     order_details: [{ id: 'receipt-1', remarks: 'Count verified', received_date: '2026-05-12' }],
   } })
+})
+
+it('shows the created line once, in view mode, after moving from /new to the new order', async () => {
+  const user = userEvent.setup()
+  mockIsStaff = true
+  const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom')
+  vi.mocked(useParams).mockImplementation(actual.useParams)
+  vi.mocked(useWarehouses).mockReturnValue(querySuccess({ results: [{ id: 'w1', name: 'Warehouse 1' }] }) as never)
+  const createdPo = {
+    ...basePo, id: 'po-9',
+    order_details: [{
+      id: 'detail-1', variant_id: 'v1', product_variant_name: 'Red Variant (RED-001)', product_id: 'prod-1',
+      product_name: 'Product A', ordered_qty: 2, received_qty: null, unit_price_foreign: '10.00', variant_values: {},
+    }],
+  }
+  vi.mocked(usePurchaseOrder).mockImplementation(id => hookResult(id === 'po-9' ? createdPo : undefined))
+  const create = vi.fn().mockResolvedValue({ id: 'po-9' })
+  vi.mocked(useCreatePurchaseOrder).mockReturnValue(idleMutation({ mutateAsync: create }))
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={['/purchasing/orders/new']}>
+        <Routes><Route path="/purchasing/orders/:id" element={<PurchaseOrderDetailPage />} /></Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+
+  await user.click(screen.getByTestId('warehouse-select-trigger'))
+  await user.click(screen.getByRole('option', { name: 'Warehouse 1' }))
+  await user.click(screen.getByRole('button', { name: /^add item$/i }))
+  const dialog = within(await screen.findByRole('dialog', { name: /add items/i }))
+  await user.click(dialog.getByTestId('variant-search-select'))
+  await user.type(numberField(dialog.getByText(/^Qty/)), '2')
+  await user.type(numberField(dialog.getByText(/^Unit Price/)), '10')
+  await user.click(dialog.getByRole('button', { name: /add 1 item/i }))
+  await user.click(screen.getByRole('button', { name: 'Create PO' }))
+
+  expect(await screen.findByText('PO-001')).toBeInTheDocument()
+  expect(create).toHaveBeenCalledTimes(1)
+  expect(screen.getAllByText(/Red Variant/)).toHaveLength(1)
+  expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
 })

@@ -306,6 +306,8 @@ describe('creating an order', () => {
     await act(async () => result.current.handleCreate())
     expect(toast.error).toHaveBeenCalledWith('Failed to create purchase order')
     expect(result.current.activeSupplierId).toBe('supplier-1')
+    expect(result.current.editMode).toBe(true)
+    expect(result.current.newItems).toHaveLength(1)
     expect(result.current.headerValues.exchange_rate).toBe('0')
 
     act(() => result.current.setHeaderField('exchange_rate', '16000'))
