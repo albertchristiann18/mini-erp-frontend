@@ -1,9 +1,12 @@
 import { http } from '../lib/http'
-import type { SalesOrder, SalesOrderCreatePayload, SalesOrderCreateResult, SalesReturn } from '../types/sales'
+import type { SalesOrder, SalesOrderCreatePayload, SalesOrderCreateResult, SalesOrderSummary, SalesReturn } from '../types/sales'
 import type { PaginatedResponse } from '../types/inventory'
 
 export const getSalesOrders = (params?: Record<string, string | number>): Promise<PaginatedResponse<SalesOrder>> =>
   http.get<PaginatedResponse<SalesOrder>>('/sales-orders/', { params })
+
+export const getSalesOrderSummary = (params: { date_from: string; date_to: string }): Promise<SalesOrderSummary> =>
+  http.get<SalesOrderSummary>('/sales-orders/summary/', { params })
 
 export const getSalesOrder = (id: string): Promise<SalesOrder> =>
   http.get<SalesOrder>(`/sales-orders/${id}/`)

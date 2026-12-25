@@ -3,7 +3,7 @@ import { http, HttpResponse } from 'msw'
 import { expect, it } from 'vitest'
 import {
   useCancelSalesOrder, useConfirmSalesOrder, useCreateSalesOrder, useSalesOrder,
-  useSalesOrders, useSalesOrdersFiltered, useSalesReturns,
+  useSalesOrders, useSalesOrdersFiltered, useSalesOrderSummary, useSalesReturns,
 } from '../../../hooks/api/useSales'
 import { apiBaseUrl, createQueryWrapper, registerApiServer } from '../../../test/apiHookTestUtils'
 import { server } from '../../../test/mswServer'
@@ -133,4 +133,54 @@ it('requests the selected order status and page, dashboard filters and returns p
     platform: 'SHOPEE', date_from: '2026-05-01', date_to: '2026-05-31',
   })
   expect(Object.fromEntries(returnParams ?? [])).toEqual({ page: '2', page_size: '20' })
+})
+
+it('requests the sales summary for the chosen dates only', async () => {
+  const summary = { total_orders: 150, net_revenue: '900.00', cancelled_orders: 30, daily_orders: [] }
+  let sent: URLSearchParams | undefined
+  server.use(http.get(`${apiBaseUrl}/sales-orders/summary/`, ({ request }) => {
+    sent = new URL(request.url).searchParams
+    return HttpResponse.json(summary)
+  }))
+  const { result } = renderHook(
+    () => useSalesOrderSummary({ date_from: '2026-05-01', date_to: '2026-05-31' }),
+    { wrapper: createQueryWrapper() },
+  )
+
+  await waitFor(() => expect(result.current.data).toEqual(summary))
+  expect(Object.fromEntries(sent ?? [])).toEqual({ date_from: '2026-05-01', date_to: '2026-05-31' })
+})
+
+it('refreshes the sales summary as an order is created, confirmed and cancelled', async () => {
+  let total = 0
+  const change = () => {
+    total += 1
+    return HttpResponse.json(salesOrderFixture)
+  }
+  server.use(
+    http.get(`${apiBaseUrl}/sales-orders/summary/`, () => HttpResponse.json({
+      total_orders: total, net_revenue: '0.00', cancelled_orders: 0, daily_orders: [],
+    })),
+    http.post(`${apiBaseUrl}/sales-orders/`, change),
+    http.post(`${apiBaseUrl}/sales-orders/order-1/confirm/`, change),
+    http.post(`${apiBaseUrl}/sales-orders/order-1/cancel/`, change),
+  )
+  const { result } = renderHook(() => ({
+    summary: useSalesOrderSummary({ date_from: '2026-05-01', date_to: '2026-05-31' }),
+    create: useCreateSalesOrder(), confirm: useConfirmSalesOrder(), cancel: useCancelSalesOrder(),
+  }), { wrapper: createQueryWrapper() })
+  await waitFor(() => expect(result.current.summary.data?.total_orders).toBe(0))
+
+  await act(async () => {
+    await result.current.create.mutateAsync({
+      warehouse_id: 'warehouse-1', order_date: '2026-03-01T02:30:00.000Z', items: [],
+    })
+  })
+  await waitFor(() => expect(result.current.summary.data?.total_orders).toBe(1))
+
+  await act(async () => { await result.current.confirm.mutateAsync('order-1') })
+  await waitFor(() => expect(result.current.summary.data?.total_orders).toBe(2))
+
+  await act(async () => { await result.current.cancel.mutateAsync('order-1') })
+  await waitFor(() => expect(result.current.summary.data?.total_orders).toBe(3))
 })
