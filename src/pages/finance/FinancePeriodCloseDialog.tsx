@@ -144,7 +144,7 @@ function CloseForm({ scope, period, cutoff, onClose, data, accounts, refresh, ch
     <form className="grid gap-3" onSubmit={handleSubmit(submit)}>
       {cutoff && <p>Balance at {jakartaDateTime(cutoff)} WIB</p>}
       {data.blockers.map(blocker => <p key={`${blocker.code}:${blocker.id}`} role="alert">{blocker.code === 'held_order' ? 'Resolve held order' : 'Resolve held income'}: {blocker.id}</p>)}
-      {data.warnings.map((warning, index) => <p key={index}>Warning: {warning.code.replaceAll('_', ' ')} — {Object.entries(warning).filter(([key]) => key !== 'code').map(([key, value]) => {
+      {data.warnings.map((warning, index) => warning.code === 'stock_received_after_sale' ? <p key={index}>{`Warning: order ${String(warning.order_number)}, confirmed ${jakartaDateTime(String(warning.confirmed_at))} WIB, used stock received after the sale date: ${Array.isArray(warning.products) ? warning.products.join(', ') : ''}.`}</p> : <p key={index}>Warning: {warning.code.replaceAll('_', ' ')} — {Object.entries(warning).filter(([key]) => key !== 'code').map(([key, value]) => {
         const labels: Record<string, string> = { channel: 'Channel', latest: 'Data through', days: 'Days', order: 'Order ID', order_number: 'Order number', confirmed_at: 'Confirmed at', products: 'Products', id: 'Transaction ID', cash_account: 'Cash account', expected_amount: 'Expected amount' }
         const display = key === 'channel' && typeof value === 'string' ? channelName(value, channels.data)
           : key === 'cash_account' && typeof value === 'string' ? accounts.find(account => account.id === value)?.name ?? value

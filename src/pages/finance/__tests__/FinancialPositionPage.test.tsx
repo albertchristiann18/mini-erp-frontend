@@ -113,3 +113,50 @@ it('shows a loading state and retries a failed request', async () => {
   await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }))
   expect(await screen.findByText('No balance sheet data.')).toBeInTheDocument()
 })
+
+const stockLines = [
+  ['inventory', 'Inventory'], ['upcoming_inventory', 'Upcoming Inventory'], ['total', 'Total Assets'], ['difference', 'Difference'],
+]
+
+function renderStockReport(scope: string, assets: { key: string; label: string; amount: string | null; entities?: object[]; brands?: object[] }[], stockAvailableFrom: string | null) {
+  server.use(
+    http.get(`${apiBaseUrl}/finance/scopes/`, () => HttpResponse.json({ brands: [{ id: 'brand-1', name: 'Brand One' }], entities: [{ id: 'entity-1', name: 'Entity One', brand_id: 'brand-1' }, { id: 'entity-2', name: 'Entity Two', brand_id: 'brand-1' }] })),
+    http.get(`${apiBaseUrl}/finance/reports/financial-position/`, () => HttpResponse.json({ scope, period: { start: '', end: '' }, statuses: [], stock_available_from: stockAvailableFrom, assets: assets.filter(line => line.key !== 'difference'), liabilities_equity: assets.filter(line => line.key === 'difference'), re_statement: { opening: '0', net_profit: '0', adjustment_inventory: '0', closing: '0' }, ledger_blocks: [] })),
+  )
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={queryClient}><MemoryRouter initialEntries={[`/?scope=${scope}&period=2026-01&from=2025-02&to=2026-01`]}><FinancialPositionPage /></MemoryRouter></QueryClientProvider>)
+}
+
+const row = (name: string) => screen.getByRole('rowheader', { name: new RegExp(`^(▸ |▾ )?${name}$`) }).closest('tr')
+
+it('shows stock figures for a past month', async () => {
+  renderStockReport('entity:entity-1', [{ key: 'inventory', label: 'Inventory', amount: '7000' }, { key: 'upcoming_inventory', label: 'Upcoming Inventory', amount: '8000' }], null)
+  await screen.findByRole('rowheader', { name: 'Inventory' })
+  expect(row('Inventory')).toHaveTextContent('7.000')
+  expect(row('Upcoming Inventory')).toHaveTextContent('8.000')
+})
+
+it('says from when stock values are available on every empty stock line', async () => {
+  renderStockReport('entity:entity-1', stockLines.map(([key, label]) => ({ key, label, amount: null })), '2026-02-01')
+  await screen.findByRole('rowheader', { name: 'Inventory' })
+  for (const [, label] of stockLines) expect(row(label)).toHaveTextContent('Not available before 01 Feb 2026')
+})
+
+it('keeps Unavailable when there is no starting balance date', async () => {
+  renderStockReport('entity:entity-1', stockLines.map(([key, label]) => ({ key, label, amount: null })), null)
+  await screen.findByRole('rowheader', { name: 'Inventory' })
+  for (const [, label] of stockLines) expect(row(label)).toHaveTextContent('Unavailable')
+})
+
+it('dates the company total but not an entity row under it', async () => {
+  const entities = [{ entity: 'entity-1', amount: '500' }, { entity: 'entity-2', amount: null }]
+  renderStockReport('company', [{ key: 'inventory', label: 'Inventory', amount: null, entities, brands: [{ brand: 'brand-1', amount: null, entities }] }], '2026-02-01')
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: /Inventory/ }))
+  await user.click(await screen.findByRole('button', { name: /Brand One/ }))
+  expect(row('Inventory')).toHaveTextContent('Not available before 01 Feb 2026')
+  expect(row('Brand One')).toHaveTextContent('Unavailable')
+  expect(row('Entity Two')).toHaveTextContent('Unavailable')
+  expect(row('Entity Two')).not.toHaveTextContent('Not available before')
+  expect(row('Entity One')).toHaveTextContent('500')
+})
