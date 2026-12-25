@@ -6,6 +6,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import { jakartaDay } from '../../hooks/finance/financePeriod'
 import type { FinanceScope, FinanceScopeOptions, RecapPeriodStatus } from '../../types/finance'
 import { FinancePeriodCloseDialog } from './FinancePeriodCloseDialog'
+import { FinancePeriodHistoryDialog } from './FinancePeriodHistoryDialog'
 import { FinancePeriodReopenDialog } from './FinancePeriodReopenDialog'
 import { FinanceScopeSelect } from './FinanceScopeSelect'
 
@@ -23,8 +24,11 @@ export function FinanceReportHeader({
   scope, scopes, period, cutoff, statuses, onScopeChange, onPeriodChange,
 }: FinanceReportHeaderProps) {
   const { user } = useAuth()
-  const [dialog, setDialog] = useState<{ context: string; action: 'close' | 'reopen' }>()
+  const [dialog, setDialog] = useState<{ context: string; action: 'close' | 'reopen' | 'history' }>()
   const context = `${scope}:${period}`
+  const openAction = dialog?.context === context ? dialog.action : undefined
+  // Only closes the dialog this render opened, so a late call cannot close a newer one.
+  const closeDialog = () => setDialog(current => current === dialog ? undefined : current)
   const status = statuses.find(item => scope === `entity:${item.entity}`)?.status
   const canClose = (user?.role === 'admin' || user?.role === 'finance') && (status === 'OPEN' || status === 'STALE')
   const canReopen = user?.role === 'admin' && status === 'CLOSED'
@@ -49,8 +53,10 @@ export function FinanceReportHeader({
       </div>
       {canClose && <Button onClick={() => setDialog({ context, action: 'close' })}>Close</Button>}
       {canReopen && <Button onClick={() => setDialog({ context, action: 'reopen' })}>Reopen</Button>}
-      {dialog?.context === context && dialog.action === 'close' && <FinancePeriodCloseDialog key={context} scope={scope} period={period} cutoff={cutoff} onClose={() => setDialog(current => current === dialog ? undefined : current)} />}
-      {dialog?.context === context && dialog.action === 'reopen' && <FinancePeriodReopenDialog key={context} entity={scope.slice(7)} period={period} onClose={() => setDialog(current => current === dialog ? undefined : current)} />}
+      {scope.startsWith('entity:') && period && <Button variant="outline" onClick={() => setDialog({ context, action: 'history' })}>History</Button>}
+      {openAction === 'close' && <FinancePeriodCloseDialog key={context} scope={scope} period={period} cutoff={cutoff} onClose={closeDialog} />}
+      {openAction === 'reopen' && <FinancePeriodReopenDialog key={context} entity={scope.slice(7)} period={period} onClose={closeDialog} />}
+      {openAction === 'history' && <FinancePeriodHistoryDialog key={context} scope={scope} period={period} onClose={closeDialog} />}
     </section>
   )
 }

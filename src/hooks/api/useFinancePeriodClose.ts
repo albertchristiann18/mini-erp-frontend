@@ -1,15 +1,25 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { closeFinancePeriod, getFinancePeriodCloseCheck, reopenFinancePeriod, uploadShopeeFile } from '../../api/finance'
+import { closeFinancePeriod, getFinancePeriodCloseCheck, getFinancePeriodHistory, reopenFinancePeriod, uploadShopeeFile } from '../../api/finance'
 import { useAuth } from '../../contexts/AuthContext'
 import type { ApiError } from '../../lib/errors'
 import { cogsRegisterKeys, financePeriodCloseKeys, pnlReportKeys, recapKeys } from '../../lib/financeKeys'
-import type { FinancePeriodCloseCheck, FinanceScope } from '../../types/finance'
+import type { FinancePeriodCloseCheck, FinancePeriodHistory, FinancePeriodReopenWrite, FinanceScope } from '../../types/finance'
 
 export function useFinancePeriodCloseCheck(scope: FinanceScope, period: string) {
   const company = useAuth().user?.company_id
   return useQuery<FinancePeriodCloseCheck, ApiError>({
     queryKey: financePeriodCloseKeys.list({ company, scope, period }),
     queryFn: () => getFinancePeriodCloseCheck(scope, period),
+    enabled: !!company && !!period,
+    staleTime: 0,
+  })
+}
+
+export function useFinancePeriodHistory(scope: FinanceScope, period: string) {
+  const company = useAuth().user?.company_id
+  return useQuery<FinancePeriodHistory, ApiError>({
+    queryKey: financePeriodCloseKeys.list({ company, scope, period, view: 'history' }),
+    queryFn: () => getFinancePeriodHistory(scope, period),
     enabled: !!company && !!period,
     staleTime: 0,
   })
@@ -37,7 +47,7 @@ export function useCloseFinancePeriod() {
 
 export function useReopenFinancePeriod() {
   const invalidate = useInvalidateFinancePeriods()
-  return useMutation<void, ApiError, { entity: string; period: string }>({
+  return useMutation<void, ApiError, FinancePeriodReopenWrite>({
     mutationFn: reopenFinancePeriod,
     onSuccess: invalidate,
   })

@@ -385,6 +385,7 @@ it('lets only an admin confirm reopening a closed entity period and refreshes it
     http.get(`${apiBaseUrl}/finance/recap/`, () => HttpResponse.json({
       ...emptyListing, scope: 'entity:e1', statuses: [{ entity: 'e1', status, closed_at: null }],
     })),
+    http.get(`${apiBaseUrl}/finance/periods/history/`, () => HttpResponse.json({ history: [], later_closed_periods: [] })),
     http.post(`${apiBaseUrl}/finance/periods/reopen/`, async ({ request }) => {
       payload = await request.json()
       status = 'OPEN'
@@ -403,8 +404,10 @@ it('lets only an admin confirm reopening a closed entity period and refreshes it
   await user.click(await screen.findByRole('button', { name: 'Reopen' }))
   const dialog = within(await screen.findByRole('dialog', { name: /reopen/i }))
   expect(payload).toBeUndefined()
+  await user.type(dialog.getByRole('textbox', { name: /reason/i }), 'Late bank fee')
+  await waitFor(() => expect(dialog.getByRole('button', { name: 'Confirm reopen' })).toBeEnabled())
   await user.click(dialog.getByRole('button', { name: 'Confirm reopen' }))
-  await waitFor(() => expect(payload).toEqual({ entity: 'e1', period: '2026-02' }))
+  await waitFor(() => expect(payload).toEqual({ entity: 'e1', period: '2026-02', reason: 'Late bank fee' }))
   expect(await screen.findByText('Example Entity · Open')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Reopen' })).toBeNull()
 })
