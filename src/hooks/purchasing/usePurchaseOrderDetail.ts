@@ -222,6 +222,7 @@ export function usePurchaseOrderDetail({
     try {
       const result = await createMutateAsync(payload)
       toast.success('Purchase order created')
+      cancelEditMode()
       navigate(`/purchasing/orders/${result.id}`)
     } catch (err: unknown) {
       const data = (err as { response?: { data?: Record<string, unknown> } })?.response?.data
