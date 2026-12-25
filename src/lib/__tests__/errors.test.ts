@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { normalizeError } from '../errors'
+import { normalizeError, serverMessage } from '../errors'
 import type { ApiError } from '../errors'
 
 describe('normalizeError', () => {
@@ -111,7 +111,18 @@ describe('normalizeError', () => {
       message: 'Validation failed.',
       code: 'duplicate_order_number',
       fieldErrors: { order_id: 'o9', order_number: 'SO-0009' },
+      body: data,
     })
+  })
+
+  it('uses a text error as the message and keeps the body', () => {
+    const data = { error: 'Cannot delete category', products: [{ name: 'Dress', sku_code: 'D-1' }], code: 'linked' }
+    const result = normalizeError({ response: { status: 409, data } })
+
+    expect(result.message).toBe('Cannot delete category')
+    expect(result.fieldErrors?.error).toBe('Cannot delete category')
+    expect(result.body).toEqual(data)
+    expect(serverMessage(result, 'fallback')).toBe('Cannot delete category')
   })
 
   it('keeps a code sent on its own', () => {

@@ -169,7 +169,7 @@ describe('managing business entities', () => {
     expect(update).toHaveBeenCalledWith({
       id: 'be2', data: { name: 'Toko North', is_active: true },
     })
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to save business entity'))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('This name already exists.'))
     expect(name).toHaveValue('Toko North')
     expect(dialog).toBeVisible()
 
@@ -187,7 +187,7 @@ describe('managing business entities', () => {
     await user.click(deactivate)
 
     expect(update).toHaveBeenCalledWith({ id: 'be1', data: { is_active: false } })
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to update business entity'))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Entity is in use.'))
     expect(deactivate).toBeVisible()
 
     await user.click(deactivate)

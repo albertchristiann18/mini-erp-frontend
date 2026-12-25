@@ -25,6 +25,20 @@ export const useSuppliers = (params?: Record<string, string | number>) =>
     queryFn: () => getSuppliers(params),
     staleTime: STALE_REFERENCE,
   })
+/** Every active supplier, for pickers: the server caps a page at 20. */
+export const useActiveSuppliers = () =>
+  useQuery({
+    queryKey: [...supplierKeys.lists(), 'all-active'],
+    queryFn: async () => {
+      const suppliers: Supplier[] = []
+      for (let page = 1; ; page += 1) {
+        const response = await getSuppliers({ active_only: 'true', page })
+        suppliers.push(...response.results)
+        if (!response.next) return suppliers
+      }
+    },
+    staleTime: STALE_REFERENCE,
+  })
 export const useCreateSupplier = supplierHooks.useCreate
 export const useUpdateSupplier = supplierHooks.useUpdate
 export const useDeleteSupplier = supplierHooks.useDelete

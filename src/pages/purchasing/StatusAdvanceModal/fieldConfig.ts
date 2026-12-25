@@ -19,7 +19,7 @@ export type FieldConfig = {
 
 export const REQUIRED_FIELDS: Record<string, FieldConfig[]> = {
   ORDERED: [
-    { field: "supplier_name",               label: "Supplier",            section: "General",          inputType: "text" },
+    { field: "supplier_name",               label: "Supplier",            section: "General",          inputType: "select" },
     { field: "forwarder_name",              label: "Forwarder",           section: "General",          inputType: "text" },
     { field: "shop_services",               label: "Jasa Belanja",        section: "General",          inputType: "text" },
     { field: "currency",                    label: "Currency",            section: "Financial Setup",  inputType: "select", options: HEADER_FIELD_CONFIG.currency.options },

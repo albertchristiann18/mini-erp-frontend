@@ -10,6 +10,7 @@ import { useCreateWarehouse, useUpdateWarehouse } from '../../hooks/api/inventor
 import { toast } from '../../lib/toast'
 import { useResetOnOpen } from '../../lib/formHelpers'
 import type { Warehouse } from '../../types/inventory'
+import { serverMessage, type ApiError } from '../../lib/errors'
 
 const schema = z.object({
   name: z.string().min(1, 'Name is required'),
@@ -47,8 +48,8 @@ export function WarehouseFormModal({ open, onClose, warehouse }: Props) {
         toast.success('Warehouse created')
       }
       handleClose()
-    } catch {
-      toast.error('Failed to save warehouse')
+    } catch (err) {
+      toast.error(serverMessage(err as ApiError, 'Failed to save warehouse'))
     }
   }
 

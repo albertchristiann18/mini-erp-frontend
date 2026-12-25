@@ -28,6 +28,15 @@ vi.mock("../../../hooks/api/usePurchasing", () => ({
   }),
 }))
 
+const mockRefetchSuppliers = vi.fn()
+const loadedSuppliers = { data: [{ id: "s1", name: "Alpha" }, { id: "s2", name: "Beta" }], isLoading: false, isError: false }
+let mockSupplierQuery: { data: unknown; isLoading: boolean; isError: boolean; error?: unknown } = loadedSuppliers
+afterEach(() => { mockSupplierQuery = loadedSuppliers })
+vi.mock("../../../hooks/api/inventory", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../hooks/api/inventory")>(),
+  useActiveSuppliers: () => ({ ...mockSupplierQuery, refetch: mockRefetchSuppliers }),
+}))
+
 vi.mock("../../../lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
 }))
@@ -843,5 +852,84 @@ describe("completion date", () => {
     patch = vi.spyOn(http, "patch").mockResolvedValue({})
     await updatePurchaseOrder("01ABC", { delivery_order_file: new File(["x"], "do.pdf"), occurred_at: "2026-05-02T06:45:00.000Z" })
     expect((patch.mock.calls[0]?.[1] as FormData).get("occurred_at")).toBe("2026-05-02T06:45:00.000Z")
+  })
+})
+
+describe("ORDERED transition — supplier list", () => {
+  const missingSupplier = { field: "supplier_name", label: "Supplier", section: "General", message: "Supplier is required." }
+  const linkedPO: PurchaseOrder = { ...mockPO, status: "DRAFT", supplier_id: "s1", supplier_name: "Alpha" }
+
+  function open(po: PurchaseOrder, missing = false) {
+    mockCheckResult = { can_transition: !missing, target_status: "ORDERED", missing_fields: missing ? [missingSupplier] : [] }
+    mockUpdateMutateAsync.mockClear().mockResolvedValue({})
+    renderModal(true, "ORDERED", po)
+    return { list: screen.getByRole("combobox", { name: "Supplier" }), confirm: screen.getByRole("button", { name: /confirm/i }) }
+  }
+  const sent = () => mockUpdateMutateAsync.mock.calls[0][0].data
+  async function pick(list: HTMLElement, name: string) {
+    await userEvent.click(list)
+    await userEvent.click(await screen.findByRole("option", { name }))
+  }
+
+  it("lists the active suppliers and blocks Confirm until one is chosen", async () => {
+    const { list, confirm } = open({ ...mockPO, status: "DRAFT", supplier_name: null }, true)
+    expect(confirm).toBeDisabled()
+    await pick(list, "Beta")
+    expect(confirm).toBeEnabled()
+    await userEvent.click(confirm)
+    expect(sent()).toMatchObject({ supplier_id: "s2" })
+    expect(sent()).not.toHaveProperty("supplier_name")
+  })
+
+  it("preselects the linked supplier and sends nothing about it", async () => {
+    const { list, confirm } = open(linkedPO)
+    expect(list).toHaveTextContent("Alpha")
+    await userEvent.click(confirm)
+    expect(sent()).not.toHaveProperty("supplier_id")
+    expect(sent()).not.toHaveProperty("supplier_name")
+  })
+
+  it("sends supplier_id when the linked supplier is changed", async () => {
+    const { list, confirm } = open(linkedPO)
+    await pick(list, "Beta")
+    await userEvent.click(confirm)
+    expect(sent()).toMatchObject({ supplier_id: "s2" })
+  })
+
+  it.each([
+    ["a typed name only", { supplier_id: null, supplier_name: "Old Typed Shop" }],
+    ["an inactive linked supplier", { supplier_id: "gone", supplier_name: "Closed Shop" }],
+  ])("keeps the name visible for %s and sends nothing", async (_case, supplier) => {
+    const { list, confirm } = open({ ...mockPO, status: "DRAFT", ...supplier })
+    expect(list).toHaveTextContent(supplier.supplier_name)
+    await userEvent.click(confirm)
+    expect(sent()).not.toHaveProperty("supplier_id")
+    expect(sent()).not.toHaveProperty("supplier_name")
+  })
+
+  it.each([
+    ["loading", { data: undefined, isLoading: true, isError: false }],
+    ["empty", { data: [], isLoading: false, isError: false }],
+  ])("stays usable while the supplier list is %s", (_case, query) => {
+    mockSupplierQuery = query
+    const { list, confirm } = open(linkedPO)
+    expect(list).toHaveTextContent("Alpha")
+    expect(confirm).toBeEnabled()
+  })
+
+  it("offers a retry when the list fails and still confirms a linked order", async () => {
+    mockSupplierQuery = { data: undefined, isLoading: false, isError: true, error: { status: 500, message: "Server error." } }
+    const { confirm } = open(linkedPO)
+    expect(screen.getByRole("alert")).toHaveTextContent("Server error.")
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }))
+    expect(mockRefetchSuppliers).toHaveBeenCalled()
+    expect(confirm).toBeEnabled()
+  })
+
+  it("shows the server's supplier error", async () => {
+    const { confirm } = open(linkedPO)
+    mockUpdateMutateAsync.mockRejectedValueOnce({ message: "Validation failed.", fieldErrors: { supplier_id: "Supplier not found." } })
+    await userEvent.click(confirm)
+    expect(toast.error).toHaveBeenCalledWith("Supplier not found.")
   })
 })

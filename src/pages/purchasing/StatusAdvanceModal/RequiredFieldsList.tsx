@@ -6,6 +6,9 @@
 import { Check, X } from "lucide-react"
 import { Input } from "../../../components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../components/ui/select"
+import { Empty, ErrorState, Loading } from "../../../components/ui/queryPrimitives"
+import { useActiveSuppliers } from "../../../hooks/api/inventory"
+import type { ApiError } from "../../../lib/errors"
 import { cn } from "../../../lib/utils"
 import type { PurchaseOrder } from "../../../types/purchasing"
 import type { FieldConfig } from "./fieldConfig"
@@ -16,6 +19,26 @@ interface RequiredFieldsListProps {
   formValues: Record<string, string | File>
   po: PurchaseOrder
   setField: (field: string, value: string | File) => void
+}
+
+// The value is the picked supplier id; until one is picked the linked supplier shows.
+function SupplierSelect({ po, picked, onPick }: { po: PurchaseOrder; picked: string | undefined; onPick: (id: string) => void }) {
+  const { data: suppliers = [], isLoading, isError, error, refetch } = useActiveSuppliers()
+  const id = picked ?? po.supplier_id
+  return (<>
+    {/* Radix shows a blank trigger for a value with no option, so pass "" to keep the name visible. */}
+    <Select value={suppliers.some(s => s.id === id) ? id! : ""} onValueChange={onPick}>
+      <SelectTrigger className="h-7 text-xs mt-1" aria-label="Supplier">
+        <SelectValue placeholder={po.supplier_name || "Select..."} />
+      </SelectTrigger>
+      <SelectContent>
+        {suppliers.map(s => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
+      </SelectContent>
+    </Select>
+    {isLoading ? <Loading className="py-1" />
+      : isError ? <ErrorState compact error={error as unknown as ApiError} onRetry={refetch} />
+      : suppliers.length === 0 && <Empty message="No active suppliers" className="gap-1 py-1" />}
+  </>)
 }
 
 export function RequiredFieldsList({ fields, missingFieldSet, formValues, po, setField }: RequiredFieldsListProps) {
@@ -39,6 +62,9 @@ export function RequiredFieldsList({ fields, missingFieldSet, formValues, po, se
                   {cfg.label}
                 </span>
               </div>
+              {cfg.field === "supplier_name" && (
+                <SupplierSelect po={po} picked={formValues.supplier_name as string | undefined} onPick={id => setField(cfg.field, id)} />
+              )}
               {cfg.inputType === "select" && cfg.options && (
                 <div className="flex items-center gap-1.5 mt-1">
                   <Select

@@ -32,7 +32,7 @@ import {
 const baseMutation = { mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }
 const shop: TikTokShop = {
   id: 's1', company: 'My Company', shop_id: 'shop123', shop_name: 'TikTok Shop',
-  app_key: 'key123', access_token: 'tok', refresh_token: 'ref',
+  app_key: 'key123', refresh_token: 'ref',
   token_expires_at: null, is_active: true, warehouse: null, cdate: '', udate: '',
 }
 
@@ -233,7 +233,7 @@ it('shows a shop update failure and preserves the entered changes', async () => 
   renderPage()
   const { dialog, name } = await submitShopRename()
 
-  await waitFor(() => expect(vi.mocked(toast.error)).toHaveBeenCalledWith('Failed to update shop'))
+  await waitFor(() => expect(vi.mocked(toast.error)).toHaveBeenCalledWith('Service unavailable'))
   expect(dialog).toBeVisible()
   expect(name).toHaveValue('Renamed Shop')
 })

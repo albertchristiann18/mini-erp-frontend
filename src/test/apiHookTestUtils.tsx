@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { PropsWithChildren } from 'react'
 import { afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest'
 import client from '../api/client'
+import { AuthContext } from '../contexts/AuthContext'
 import { server } from './mswServer'
 
 export const apiBaseUrl = client.defaults.baseURL
@@ -54,5 +55,20 @@ export function createQueryWrapper() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return function QueryWrapper({ children }: PropsWithChildren) {
     return <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  }
+}
+
+/** A query wrapper with a signed-in staff user. Call once per render, not inside a wrapper. */
+export function createAuthQueryWrapper() {
+  const QueryWrapper = createQueryWrapper()
+  return function AuthQueryWrapper({ children }: PropsWithChildren) {
+    return (
+      <AuthContext.Provider value={{
+        user: { id: 1, username: 'operator', email: '', is_staff: true, company_id: 'c1', company_name: 'Co', role: null },
+        tokens: null, isLoading: false, login: vi.fn(), logout: vi.fn(), refreshUser: vi.fn(),
+      }}>
+        <QueryWrapper>{children}</QueryWrapper>
+      </AuthContext.Provider>
+    )
   }
 }

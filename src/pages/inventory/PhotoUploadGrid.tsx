@@ -4,6 +4,7 @@ import { ProtectedImage } from '../../components/ui/protected-image'
 import type { ProductPhoto } from '../../types/inventory'
 import { useUploadProductPhoto, useDeleteProductPhoto, useReorderProductPhotos } from '../../hooks/api/inventory'
 import { toast } from '../../lib/toast'
+import { serverMessage, type ApiError } from '../../lib/errors'
 
 interface Props {
   productId: string | null
@@ -48,8 +49,8 @@ export function PhotoUploadGrid({ productId, photos, pendingFiles, onPhotosChang
         uploaded.push(result)
       }
       onPhotosChange([...photos, ...uploaded])
-    } catch {
-      toast.error('Failed to upload photo')
+    } catch (err) {
+      toast.error(serverMessage(err as ApiError, 'Failed to upload photo'))
     } finally {
       setUploading(false)
       if (inputRef.current) inputRef.current.value = ''
@@ -66,8 +67,8 @@ export function PhotoUploadGrid({ productId, photos, pendingFiles, onPhotosChang
     try {
       await deleteMutation.mutateAsync(photo.id)
       onPhotosChange(photos.filter((_, i) => i !== index))
-    } catch {
-      toast.error('Failed to delete photo')
+    } catch (err) {
+      toast.error(serverMessage(err as ApiError, 'Failed to delete photo'))
     }
   }
 
@@ -93,8 +94,8 @@ export function PhotoUploadGrid({ productId, photos, pendingFiles, onPhotosChang
     try {
       await reorderMutation.mutateAsync(newOrder)
       onPhotosChange(reordered.map((item, i) => ({ ...item, order: i, is_primary: i === 0 })))
-    } catch {
-      toast.error('Failed to reorder photos')
+    } catch (err) {
+      toast.error(serverMessage(err as ApiError, 'Failed to reorder photos'))
     }
   }
 

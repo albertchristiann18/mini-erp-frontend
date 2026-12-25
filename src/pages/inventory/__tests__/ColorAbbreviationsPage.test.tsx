@@ -172,3 +172,28 @@ it('abbreviation_max_length_validation', async () => {
     expect(screen.getByText('Max 20 characters')).toBeInTheDocument()
   })
 })
+
+it('saves a lowercase abbreviation in capitals on Add', async () => {
+  renderPage()
+  await userEvent.click(screen.getByText('Add Color'))
+  await userEvent.type(screen.getByLabelText('Color Name'), 'Coral')
+  await userEvent.type(screen.getByLabelText('Abbreviation'), 'utc')
+  await userEvent.click(screen.getByText('Add'))
+
+  await waitFor(() => {
+    expect(mockUpsertMutateAsync).toHaveBeenCalledWith({ color_name: 'Coral', abbreviation: 'UTC' })
+  })
+})
+
+it('saves a lowercase abbreviation in capitals when editing', async () => {
+  renderPage()
+  await userEvent.click(within(getFirstDataRow()).getAllByRole('button')[0])
+  const abbreviation = screen.getByLabelText('Abbreviation')
+  await userEvent.clear(abbreviation)
+  await userEvent.type(abbreviation, 'dr')
+  await userEvent.click(screen.getByText('Save'))
+
+  await waitFor(() => {
+    expect(mockUpsertMutateAsync).toHaveBeenCalledWith({ color_name: 'Dusty Rose', abbreviation: 'DR' })
+  })
+})

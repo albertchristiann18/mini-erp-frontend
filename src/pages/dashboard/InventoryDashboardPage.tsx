@@ -147,7 +147,9 @@ export default function InventoryDashboardPage() {
               const avg = avgSalesMap[v.variant_id] ?? 0
               const doi = computeDOI(v.total_qty, avg)
               const status = doiStatus(doi, v.total_qty)
-              const margin = computeMargin(v.base_price, v.current_cogs)
+              const unitCost = Number(v.unit_stock_cost)
+              const costTotal = Number(v.stock_cost_total)
+              const margin = unitCost > 0 ? computeMargin(v.base_price, unitCost) : null
 
               return (
                 <tr key={v.variant_id} className={isFirst ? 'border-t-2 border-border hover:bg-muted/20' : 'hover:bg-muted/20'}>
@@ -189,13 +191,13 @@ export default function InventoryDashboardPage() {
                       <span className="inline-flex items-center rounded-full bg-yellow-100 px-2 py-0.5 text-xs font-medium text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400">Overstock</span>
                     )}
                   </td>
-                  <td className="p-2 text-right tabular-nums">{v.current_cogs > 0 ? formatIDR(v.current_cogs) : '—'}</td>
+                  <td className="p-2 text-right tabular-nums">{unitCost > 0 ? formatIDR(unitCost) : '—'}</td>
                   <td className="p-2 text-right tabular-nums">{v.base_price > 0 ? formatIDR(v.base_price) : '—'}</td>
                   <td className={`p-2 text-right tabular-nums font-medium ${margin !== null && margin < 0.2 ? 'text-red-600 dark:text-red-400' : ''}`}>
                     {margin !== null ? `${(margin * 100).toFixed(1)}%` : '—'}
                   </td>
                   <td className="p-2 text-right tabular-nums text-muted-foreground">
-                    {v.current_cogs > 0 ? formatIDR(v.current_cogs * v.total_qty) : '—'}
+                    {costTotal > 0 ? formatIDR(costTotal) : '—'}
                   </td>
                   <td className="p-2 text-right tabular-nums text-muted-foreground">
                     {v.base_price > 0 ? formatIDR(v.base_price * v.total_qty) : '—'}

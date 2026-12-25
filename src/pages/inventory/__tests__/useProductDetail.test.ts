@@ -145,6 +145,23 @@ describe('derived values', () => {
     expect(result.current.dims[1].name).toBe('color')
   })
 
+  it.each([
+    ['dim keys set', 'Ukuran', 'Warna', ['Ukuran', 'Warna']],
+    ['empty keys', '', '', ['Warna', 'Ukuran']],
+    ['a key not in variant_options', 'Bahan', 'Ukuran', ['Warna', 'Ukuran']],
+  ])('orders dims by dim1_key then dim2_key: %s', (_case, dim1_key, dim2_key, expected) => {
+    vi.mocked(useProduct).mockReturnValue({
+      data: { ...baseProduct, variant_options: { Warna: ['Red'], Ukuran: ['S'] }, dim1_key, dim2_key },
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    } as never)
+
+    const { result } = renderHook(() => useProductDetail(), { wrapper })
+    expect(result.current.dims.map(d => d.name)).toEqual(expected)
+  })
+
   it('returns empty dims when variant_options is empty', () => {
     const { result } = renderHook(() => useProductDetail(), { wrapper })
     expect(result.current.dims).toHaveLength(0)
@@ -258,7 +275,7 @@ describe('price-edit state machine', () => {
   })
 
   it('handleSavePrices failure: toasts error and does not reset', async () => {
-    const mockMutateAsync = vi.fn().mockRejectedValue(new Error('server error'))
+    const mockMutateAsync = vi.fn().mockRejectedValue({ status: 500, message: 'An unexpected error occurred.' })
     vi.mocked(useSaveVariants).mockReturnValue({ mutateAsync: mockMutateAsync, isPending: false } as never)
     vi.mocked(useProduct).mockReturnValue({
       data: { ...baseProduct, variants: [activeVariant] },
@@ -318,7 +335,7 @@ describe('supplier-link edit', () => {
   })
 
   it('handleSaveSupplierLink on failure: toasts error, keeps dialog open', async () => {
-    const mockMutateAsync = vi.fn().mockRejectedValue(new Error('network'))
+    const mockMutateAsync = vi.fn().mockRejectedValue({ status: 500, message: 'An unexpected error occurred.' })
     vi.mocked(useUpdateProductSupplier).mockReturnValue({
       mutateAsync: mockMutateAsync,
       isPending: false,

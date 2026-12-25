@@ -12,14 +12,16 @@ import type { VariantRow } from './types'
 
 // ─── Form schema ──────────────────────────────────────────────────────────────
 
+const measure = z.number().int('Must be a whole number').min(0, 'Cannot be negative').optional()
+
 export const productSchema = z.object({
   name: z.string().min(1, 'Name is required'),
   category: z.string().min(1, 'Category is required'),
   description: z.string().min(25, 'Description must be at least 25 characters').max(3000, 'Description cannot exceed 3000 characters'),
-  weight: z.number().int().min(0).optional(),
-  length: z.number().int().min(0).optional(),
-  width: z.number().int().min(0).optional(),
-  height: z.number().int().min(0).optional(),
+  weight: measure,
+  length: measure,
+  width: measure,
+  height: measure,
   is_active: z.boolean().optional(),
 })
 export type ProductFormValues = z.infer<typeof productSchema>

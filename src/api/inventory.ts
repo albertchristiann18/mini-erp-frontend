@@ -29,6 +29,7 @@ export interface CreatedProductVariant {
 export interface CreatedProduct {
   id: string
   name: string
+  sku_code: string
   variants: CreatedProductVariant[]
 }
 

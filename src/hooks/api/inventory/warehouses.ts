@@ -20,11 +20,12 @@ const warehouseHooks = createCrudHooks<Warehouse, PaginatedResponse<Warehouse>, 
 })
 
 // staleTime override on useWarehouses — also needs auth company_id in key for cache isolation
-export function useWarehouses(page = 1, pageSize = 100) {
+export function useWarehouses(page = 1, pageSize = 100, includeInactive = false) {
   const { user } = useAuth()
+  const params = { page, page_size: pageSize, ...(includeInactive && { include_inactive: 'true' }) }
   return useQuery({
-    queryKey: [...warehouseKeys.list({ page, page_size: pageSize }), user?.company_id ?? null],
-    queryFn: () => getWarehouses({ page, page_size: pageSize }),
+    queryKey: [...warehouseKeys.list(params), user?.company_id ?? null],
+    queryFn: () => getWarehouses(params),
     staleTime: STALE_REFERENCE,
   })
 }

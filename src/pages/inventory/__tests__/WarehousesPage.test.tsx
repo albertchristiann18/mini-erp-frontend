@@ -1,12 +1,13 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { expect, it, vi } from 'vitest'
 import { AuthContext } from '../../../contexts/AuthContext'
 import { toast } from '../../../lib/toast'
-import { apiBaseUrl, createQueryWrapper, registerApiServer } from '../../../test/apiHookTestUtils'
+import { apiBaseUrl, createAuthQueryWrapper, createQueryWrapper, registerApiServer } from '../../../test/apiHookTestUtils'
 import { server } from '../../../test/mswServer'
 import WarehousesPage from '../WarehousesPage'
+import { useWarehouses } from '../../../hooks/api/inventory'
 
 vi.mock('../../../lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
@@ -43,7 +44,7 @@ it('shows warehouses across pages without offering changes to non-staff users', 
     const warehouse = page === '2'
       ? { id: 'warehouse-2', name: 'Return Warehouse', address: '', is_active: false }
       : main
-    return HttpResponse.json({ count: 22, results: [warehouse], next: null, previous: null })
+    return HttpResponse.json({ count: 102, results: [warehouse], next: null, previous: null })
   }))
   renderPage(false)
 
@@ -115,7 +116,7 @@ it('keeps edits open after a failed save and applies the corrected values to the
   await user.click(form.getByRole('checkbox', { name: 'Active' }))
   await user.click(form.getByRole('button', { name: 'Update' }))
 
-  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to save warehouse'))
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Update failed.'))
   expect(name).toHaveValue('Returns')
   expect(form.getByRole('checkbox', { name: 'Active' })).not.toBeChecked()
   await user.click(form.getByRole('button', { name: 'Update' }))
@@ -205,4 +206,40 @@ it('saves a warehouse that has no address on record', async () => {
   await user.click(screen.getByRole('button', { name: 'Update' }))
 
   await waitFor(() => expect(body).toEqual({ name: 'Main Warehouse', address: '', is_active: true }))
+})
+
+it('asks for inactive warehouses without sharing the picker cache', async () => {
+  const asked: (string | null)[] = []
+  server.use(http.get(endpoint, ({ request }) => {
+    asked.push(new URL(request.url).searchParams.get('include_inactive'))
+    return HttpResponse.json({ count: 1, results: [main], next: null, previous: null })
+  }))
+  const { result } = renderHook(
+    () => ({ page: useWarehouses(1, 100, true), picker: useWarehouses() }),
+    {
+      wrapper: createAuthQueryWrapper(),
+    },
+  )
+  await waitFor(() => expect(result.current.page.isSuccess && result.current.picker.isSuccess).toBe(true))
+  expect(asked.sort()).toEqual([null, 'true'].sort())
+})
+
+it('lists inactive warehouses on the page', async () => {
+  const asked: (string | null)[] = []
+  server.use(http.get(endpoint, ({ request }) => {
+    asked.push(new URL(request.url).searchParams.get('include_inactive'))
+    return HttpResponse.json({ count: 1, results: [{ ...main, is_active: false }], next: null, previous: null })
+  }))
+  renderPage()
+  expect(await screen.findByRole('row', { name: /Main Warehouse.*Inactive/ })).toBeInTheDocument()
+  expect(asked).toEqual(['true'])
+})
+
+it('offers no further page while every warehouse fits on the first', async () => {
+  server.use(http.get(endpoint, () => HttpResponse.json({ count: 45, results: [main], next: null, previous: null })))
+  renderPage()
+
+  expect(await screen.findByRole('cell', { name: 'Main Warehouse' })).toBeInTheDocument()
+  expect(screen.getByText('45 warehouses')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument()
 })

@@ -10,7 +10,6 @@ export interface ShopeeShop {
   shop_id: number
   shop_name: string
   partner_id: number
-  access_token: string
   refresh_token: string
   token_expires_at: string | null
   is_active: boolean

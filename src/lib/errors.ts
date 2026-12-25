@@ -5,12 +5,14 @@
  * - message: Human-readable top-level message
  * - fieldErrors: Per-field validation errors (from DRF field-dict)
  * - code: Optional DRF error code string
+ * - body: Raw response body of a field-dict reply, for pages that need structured data
  */
 export interface ApiError {
   status: number
   message: string
   fieldErrors?: Record<string, string>
   code?: string
+  body?: Record<string, unknown>
 }
 
 const UNEXPECTED_ERROR = 'An unexpected error occurred.'
@@ -28,6 +30,7 @@ function firstMessage(value: unknown): string | undefined {
  * DRF shapes handled:
  *   - { detail: string }            → message = detail
  *   - { field: [msgs] | string }    → fieldErrors + "Validation failed." message
+ *   - { error: string }             → message = error (also kept in fieldErrors.error)
  *   - { non_field_errors: [msgs] }  → message = first error
  *   - network/timeout (no response) → status 0, friendly message
  */
@@ -86,7 +89,8 @@ export function normalizeError(error: unknown): ApiError {
   }
   const code = typeof body.code === 'string' ? { code: body.code } : {}
   if (hasFieldErrors) {
-    return { status, message: 'Validation failed.', fieldErrors, ...code }
+    const message = typeof body.error === 'string' && body.error ? body.error : 'Validation failed.'
+    return { status, message, fieldErrors, body, ...code }
   }
 
   return { status, message: UNEXPECTED_ERROR, ...code }
@@ -94,6 +98,7 @@ export function normalizeError(error: unknown): ApiError {
 
 /** The server's own words: field messages when DRF sent them, else the top-level message. */
 export function serverMessage(error: ApiError, fallback = UNEXPECTED_ERROR): string {
-  const message = Object.values(error.fieldErrors ?? {}).join(' ') || error.message
+  // A server `error` text stands alone: the other keys beside it (products, code) are data.
+  const message = error.fieldErrors?.error ?? (Object.values(error.fieldErrors ?? {}).join(' ') || error.message)
   return message === UNEXPECTED_ERROR ? fallback : message
 }

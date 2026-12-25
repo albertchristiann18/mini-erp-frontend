@@ -12,6 +12,7 @@ import { Loading } from '../../components/ui/queryPrimitives'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../../components/ui/dialog'
 import { toast } from '../../lib/toast'
 import type { Category } from '../../types/inventory'
+import { serverMessage, type ApiError } from '../../lib/errors'
 
 export default function CategoriesPage() {
   const { user } = useAuth()
@@ -23,7 +24,7 @@ export default function CategoriesPage() {
   const [categoryToDelete, setCategoryToDelete] = useState<Category | undefined>()
   const [blockedProducts, setBlockedProducts] = useState<{ name: string; sku_code: string }[]>([])
 
-  const params: Record<string, string | number> = { page, page_size: 20 }
+  const params: Record<string, string | number> = { page, page_size: 20, include_inactive: 'true' }
   if (search) params.search = search
   const { data, isLoading } = useCategories(params)
   const updateMutation = useUpdateCategory()
@@ -143,13 +144,14 @@ export default function CategoriesPage() {
                   await deleteMutation.mutateAsync(categoryToDelete.id)
                   toast.success('Category deleted')
                   setCategoryToDelete(undefined)
-                } catch (err: unknown) {
-                  const data = (err as { response?: { data?: { products?: { name: string; sku_code: string }[] } } })?.response?.data
-                  if (data?.products && data.products.length > 0) {
-                    setBlockedProducts(data.products)
+                } catch (err) {
+                  const { status, body } = err as ApiError
+                  const products = body?.products as { name: string; sku_code: string }[] | undefined
+                  if (status === 409 && products?.length) {
+                    setBlockedProducts(products)
                     setCategoryToDelete(undefined)
                   } else {
-                    toast.error('Failed to delete category')
+                    toast.error(serverMessage(err as ApiError, 'Failed to delete category'))
                   }
                 }
               }}

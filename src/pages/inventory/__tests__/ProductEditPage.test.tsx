@@ -288,7 +288,7 @@ it('keeps edited values and lets the user retry after an update fails', async ()
   await userEvent.type(name, 'Edited product')
   await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
 
-  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to save product'))
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Unavailable'))
   expect(updateProduct).toHaveBeenCalledWith(expect.objectContaining({
     id: '123',
     data: expect.objectContaining({ name: 'Edited product' }),
@@ -566,4 +566,78 @@ it('keeps the default variant when a new product has no variations', async () =>
   expect(createProduct).toHaveBeenCalled()
   expect(saveVariants).not.toHaveBeenCalled()
   expect(toast.success).toHaveBeenCalledWith('Product created')
+})
+
+async function fillRequiredFields() {
+  await userEvent.type(screen.getByPlaceholderText(/enter product name/i), 'New Product')
+  await userEvent.click(screen.getByRole('combobox'))
+  await userEvent.click(await screen.findByRole('option', { name: /category 1/i }))
+  await userEvent.type(screen.getByPlaceholderText(/min 25 characters/i), 'A description that is long enough to pass')
+}
+
+function newProductMocks(create: ReturnType<typeof vi.fn>) {
+  vi.mocked(useParams).mockReturnValue({})
+  vi.mocked(useProduct).mockReturnValue(hookResult(undefined))
+  vi.mocked(useCategories).mockReturnValue(hookResult(mockCategories))
+  vi.mocked(useCreateProduct).mockReturnValue(mutationMock({ mutateAsync: create }))
+  vi.mocked(useUpdateProduct).mockReturnValue(mutationMock())
+  vi.mocked(useSaveVariants).mockReturnValue(mutationMock())
+}
+
+it('saves a new product with empty weight and dimensions as 0', async () => {
+  const create = vi.fn().mockResolvedValue({ id: 'new-id' })
+  newProductMocks(create)
+  renderPage()
+  await fillRequiredFields()
+  await userEvent.click(screen.getByRole('button', { name: 'Create Product' }))
+
+  await waitFor(() => expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({ weight: 0, length: 0, width: 0, height: 0 }),
+  ))
+})
+
+it('shows a message under a wrong weight or dimension and does not save', async () => {
+  const create = vi.fn()
+  newProductMocks(create)
+  renderPage()
+  await fillRequiredFields()
+  const [weight, length] = screen.getAllByRole('spinbutton')
+  await userEvent.type(weight, '-1')
+  await userEvent.type(length, '1.5')
+  await userEvent.click(screen.getByRole('button', { name: 'Create Product' }))
+
+  expect(await screen.findByText('Cannot be negative')).toBeInTheDocument()
+  expect(screen.getByText('Must be a whole number')).toBeInTheDocument()
+  expect(create).not.toHaveBeenCalled()
+})
+
+it('saves a cleared weight on an existing product as 0', async () => {
+  const update = vi.fn().mockResolvedValue({})
+  vi.mocked(useParams).mockReturnValue({ id: '123' })
+  vi.mocked(useProduct).mockReturnValue(hookResult({ ...baseProduct, weight: 100 }))
+  vi.mocked(useCategories).mockReturnValue(hookResult(mockCategories))
+  vi.mocked(useCreateProduct).mockReturnValue(mutationMock())
+  vi.mocked(useUpdateProduct).mockReturnValue(mutationMock({ mutateAsync: update }))
+  vi.mocked(useSaveVariants).mockReturnValue(mutationMock({ mutateAsync: vi.fn().mockResolvedValue({}) }))
+  renderPage()
+  await userEvent.clear(screen.getByDisplayValue('100'))
+  await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
+
+  await waitFor(() => expect(update).toHaveBeenCalledWith(
+    { id: '123', data: expect.objectContaining({ weight: 0 }) },
+  ))
+})
+
+it('fills every price with "Terapkan ke semua" on a new product', async () => {
+  newProductMocks(vi.fn())
+  renderPage()
+  await userEvent.click(screen.getByRole('button', { name: /tambah variasi/i }))
+  await userEvent.type(screen.getByPlaceholderText(/e\.g\. warna/i), 'Color')
+  await userEvent.click(screen.getByRole('button', { name: /tambah opsi/i }))
+  await userEvent.type(screen.getByPlaceholderText('Tambah opsi...'), 'Red{Enter}')
+  const row = screen.getByText('Terapkan ke semua:').closest('tr')!
+  await userEvent.type(within(row).getByRole('spinbutton'), '5000')
+  await userEvent.click(within(row).getByRole('button', { name: 'Terapkan' }))
+
+  expect(screen.getByDisplayValue('5000')).toBeInTheDocument()
 })

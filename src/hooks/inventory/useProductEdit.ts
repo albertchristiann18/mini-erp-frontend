@@ -26,8 +26,8 @@ import {
 } from '../api/inventory'
 import { toast } from '../../lib/toast'
 import type { ProductPhoto, DimensionImage } from '../../types/inventory'
-import type { SaveVariantsPayload, SaveVariantItem } from '../../api/inventory'
-import type { ApiError } from '../../lib/errors'
+import type { SaveVariantsPayload } from '../../api/inventory'
+import { serverMessage, type ApiError } from '../../lib/errors'
 import type { VariantRow } from './types'
 import {
   productSchema,
@@ -39,8 +39,11 @@ import {
   hasDimStructureChanged,
   buildUpdatePayload,
   buildCreatePayload,
+  buildVariantItems,
   makeNewRowsForDim1,
   makeNewRowsForDim2,
+  dropRowsWithoutDim2,
+  restoreRowsDroppedForDim2,
   makeDimImageUploadHandler,
   makeDimImageDeleteHandler,
 } from './productEditPayload'
@@ -140,8 +143,8 @@ export function useProductEdit(): UseProductEditResult {
       setNewSupplierLink('')
       setSupplierSearch('')
       toast.success('Supplier linked')
-    } catch {
-      toast.error('Failed to link supplier')
+    } catch (err) {
+      toast.error(serverMessage(err as ApiError, 'Failed to link supplier'))
     }
   }
 
@@ -158,7 +161,7 @@ export function useProductEdit(): UseProductEditResult {
     field: 'sku_variant_code' | 'base_price',
     value: string | number,
   ) => {
-    setRows(prev => prev.map((r, i) => (i === idx ? { ...r, [field]: value } : r)))
+    setRows(prev => prev.map((r, i) => (i === idx ? { ...r, [field]: value, ...(field === 'sku_variant_code' ? { skuTyped: true } : {}) } : r)))
   }
 
   const handleDim1OptionsChange = (newOptions: string[]) => {
@@ -172,7 +175,8 @@ export function useProductEdit(): UseProductEditResult {
     const added = newOptions.filter(o => !dim1Options.includes(o))
     setDim1Options(newOptions)
     if (added.length > 0) {
-      const newRows = makeNewRowsForDim1(added, rows, dim1Key, dim2Key, newOptions, dim2Options, product?.sku_code ?? '', selectedCategoryCode)
+      const kept = rows.filter(r => !removed.includes(r.variantValues[dim1Key] ?? ''))
+      const newRows = makeNewRowsForDim1(added, kept, dim1Key, dim2Key, newOptions, dim2Options, product?.sku_code ?? '', selectedCategoryCode)
       if (newRows.length > 0) setRows(prev => [...prev, ...newRows])
     }
   }
@@ -188,9 +192,12 @@ export function useProductEdit(): UseProductEditResult {
     const added = newOptions.filter(o => !dim2Options.includes(o))
     setDim2Options(newOptions)
     if (added.length > 0) {
-      const newRows = makeNewRowsForDim2(added, rows, dim1Key, dim2Key, dim1Options, newOptions, product?.sku_code ?? '', selectedCategoryCode)
+      const kept = rows.filter(r => !removed.includes(r.variantValues[dim2Key] ?? ''))
+      const newRows = makeNewRowsForDim2(added, kept, dim1Key, dim2Key, dim1Options, newOptions, product?.sku_code ?? '', selectedCategoryCode)
       if (newRows.length > 0) setRows(prev => [...prev, ...newRows])
+      if (dim2Options.length === 0 && dim1Options.length > 0) setRows(prev => dropRowsWithoutDim2(prev, dim2Key))
     }
+    if (newOptions.length === 0) setRows(prev => restoreRowsDroppedForDim2(prev, dim1Key, dim1Options))
   }
 
   const handleAddVariasi = (slot: 1 | 2) => { if (slot === 1) setShowDim1(true); else setShowDim2(true) }
@@ -199,10 +206,11 @@ export function useProductEdit(): UseProductEditResult {
 
   const confirmRemoveDim = () => {
     if (removeDimConfirm === 1) {
-      if (dim1Key) setRows(prev => prev.map(r => dim1Key && r.variantValues[dim1Key] ? { ...r, removed: true } : r))
+      if (dim1Key) setRows(prev => prev.map(r => dim1Key && r.variantValues[dim1Key] ? { ...r, removed: true, droppedForDim2: false } : r))
       setShowDim1(false); setShowDim2(false); setDim1Key(''); setDim1Options([]); setDim2Key(''); setDim2Options([])
     } else if (removeDimConfirm === 2) {
       if (dim2Key) setRows(prev => prev.map(r => dim2Key && r.variantValues[dim2Key] ? { ...r, removed: true } : r))
+      setRows(prev => restoreRowsDroppedForDim2(prev, dim1Key, dim1Options))
       setShowDim2(false); setDim2Key(''); setDim2Options([])
     }
     setRemoveDimConfirm(null)
@@ -233,14 +241,16 @@ export function useProductEdit(): UseProductEditResult {
       : false
     setIsSaving(true)
     let productId = id ?? ''
+    let newProductSku: string | undefined
     try {
       if (isEditing) {
         await updateMutation.mutateAsync({ id: productId, data: buildUpdatePayload(values, brand, product?.specifications as Record<string, string> | undefined, dim1Key, dim2Key, dim1Options, dim2Options) })
       } else {
         const created = await createMutation.mutateAsync(buildCreatePayload(values, brand, dim1Key, dim2Key, dim1Options, dim2Options))
-        productId = (created as { id: string }).id
+        productId = created.id
+        newProductSku = created.sku_code
       }
-    } catch { toast.error(isEditing ? 'Failed to save product' : 'Failed to create product'); setIsSaving(false); return }
+    } catch (err) { toast.error(serverMessage(err as ApiError, isEditing ? 'Failed to save product' : 'Failed to create product')); setIsSaving(false); return }
     try {
       if (pendingDimImageDeletions.length > 0 && id) {
         await Promise.allSettled(pendingDimImageDeletions.map(({ dimKey, dimValue }) => deleteDimensionImageMutation.mutateAsync({ dimKey, dimValue })))
@@ -250,7 +260,7 @@ export function useProductEdit(): UseProductEditResult {
       if (dim1Key) variantOptionsForSave[dim1Key] = dim1Options
       if (dim2Key) variantOptionsForSave[dim2Key] = dim2Options
       const activeRows = rows.filter(r => !r.removed)
-      const variantsPayload: SaveVariantsPayload = { variant_options: variantOptionsForSave, variants: activeRows.map(r => ({ ...(r.id ? { id: r.id } : {}), variant_values: r.variantValues, sku_variant_code: r.sku_variant_code, base_price: r.base_price })) as SaveVariantItem[] }
+      const variantsPayload: SaveVariantsPayload = { variant_options: variantOptionsForSave, variants: buildVariantItems(activeRows, newProductSku, dim1Key, dim2Key) }
       // Saving an empty list on a new product would deactivate the server's Default variant.
       if (isEditing) await saveMutation.mutateAsync(variantsPayload)
       else if (activeRows.length > 0) await saveAnyVariantsMutation.mutateAsync({ productId, data: variantsPayload })
@@ -259,7 +269,7 @@ export function useProductEdit(): UseProductEditResult {
       if (dimStructureChanged) toast.warning('Struktur variasi berubah — listing Shopee mungkin perlu disinkronkan ulang')
       toast.success(isEditing ? 'Product saved' : 'Product created')
       navigate(`/inventory/products/${productId}`)
-    } catch { toast.error('Info produk tersimpan. Gagal menyimpan varian — coba lagi.') }
+    } catch (err) { toast.error(`Info produk tersimpan. Gagal menyimpan varian — ${serverMessage(err as ApiError, 'coba lagi.')}`) }
     finally { setIsSaving(false) }
   }
 
