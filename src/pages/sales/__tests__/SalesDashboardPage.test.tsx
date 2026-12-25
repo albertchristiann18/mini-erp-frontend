@@ -1,18 +1,27 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, vi, it, expect } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { useAuth } from '../../../contexts/AuthContext'
 import SalesDashboardPage from '../SalesDashboardPage'
 import type { ApiError } from '../../../lib/errors'
-import { authSession, queryError, queryPending, querySuccess } from '../../../test/queryHookFixtures'
+import { authSession, queryError, queryLoading, queryPending, querySuccess } from '../../../test/queryHookFixtures'
 import type { AvgSalesResult, PaginatedResponse, ProductVariant } from '../../../types/inventory'
-import type { SalesOrder } from '../../../types/sales'
+import type { SalesOrder, SalesOrderSummary } from '../../../types/sales'
 import { salesOrderFixture } from '../../../test/salesOrderFixture'
 
 vi.mock('../../../hooks/api/useSales', () => ({
   useSalesOrdersFiltered: vi.fn(),
+  useSalesOrderSummary: vi.fn(),
+}))
+
+// jsdom gives the chart no size, so capture the data it is handed instead of drawing it
+vi.mock('recharts', async importOriginal => ({
+  ...await importOriginal<typeof import('recharts')>(),
+  ResponsiveContainer: ({ children }: { children: ReactNode }) => children,
+  BarChart: ({ data }: { data: unknown }) => <output data-testid="chart">{JSON.stringify(data)}</output>,
 }))
 
 vi.mock('../../../hooks/api/inventory', () => ({
@@ -27,9 +36,21 @@ function signInAs(role: string | null) {
   vi.mocked(useAuth).mockReturnValue({ ...session, user: session.user && { ...session.user, role } })
 }
 
-beforeEach(() => signInAs(null))
+const summary: SalesOrderSummary = {
+  total_orders: 150, net_revenue: '98765000.00', cancelled_orders: 30,
+  daily_orders: [{ date: '2026-05-01', count: 101 }, { date: '2026-05-04', count: 49 }],
+}
+const emptySummary: SalesOrderSummary = {
+  total_orders: 0, net_revenue: '0.00', cancelled_orders: 0, daily_orders: [],
+}
 
-import { useSalesOrdersFiltered } from '../../../hooks/api/useSales'
+beforeEach(() => {
+  signInAs(null)
+  vi.mocked(useSalesOrdersFiltered).mockReset()
+  vi.mocked(useSalesOrderSummary).mockReset().mockReturnValue(querySuccess(summary))
+})
+
+import { useSalesOrdersFiltered, useSalesOrderSummary } from '../../../hooks/api/useSales'
 import { useAvgSales, useAllVariants } from '../../../hooks/api/inventory'
 
 const mockOrders: SalesOrder[] = [
@@ -92,20 +113,74 @@ it('renders "Sales Dashboard" heading', () => {
   expect(screen.getByText('Sales Dashboard')).toBeInTheDocument()
 })
 
-it('renders total orders stat (3)', () => {
-  vi.mocked(useSalesOrdersFiltered).mockImplementation(() => hookResult({ results: mockOrders, count: 3, next: null, previous: null }))
-  vi.mocked(useAvgSales).mockReturnValue(hookResult(null))
-  vi.mocked(useAllVariants).mockReturnValue(hookResult(null))
+function card(label: string) {
+  return screen.getByText(label, { selector: 'p' }).parentElement
+}
+
+it('counts every order on the cards, not only the listed rows', () => {
+  serveOrders(mockOrders)
   renderPage()
-  expect(screen.getByText('3')).toBeInTheDocument()
+
+  expect(card('Total Orders')).toHaveTextContent(/^Total Orders150$/)
+  expect(card('Net Revenue')).toHaveTextContent(/Rp\s98\.765\.000$/)
+  expect(card('Cancellation Rate')).toHaveTextContent(/^Cancellation Rate20\.0%$/)
+  expect(card('Cancellation Rate')).toHaveClass('border-destructive')
 })
 
-it('renders cancellation rate (33.3%)', () => {
-  vi.mocked(useSalesOrdersFiltered).mockImplementation(() => hookResult({ results: mockOrders, count: 3, next: null, previous: null }))
-  vi.mocked(useAvgSales).mockReturnValue(hookResult(null))
-  vi.mocked(useAllVariants).mockReturnValue(hookResult(null))
+it('charts every daily count from the summary', () => {
+  serveOrders(mockOrders)
   renderPage()
-  expect(screen.getByText('33.3%')).toBeInTheDocument()
+
+  expect(JSON.parse(screen.getByTestId('chart').textContent ?? '')).toEqual(summary.daily_orders)
+})
+
+it('shows real zeros when there are no orders', () => {
+  serveOrders([])
+  vi.mocked(useSalesOrderSummary).mockReturnValue(querySuccess(emptySummary))
+  renderPage()
+
+  expect(card('Total Orders')).toHaveTextContent(/^Total Orders0$/)
+  expect(card('Net Revenue')).toHaveTextContent(/Rp\s0$/)
+  expect(card('Cancellation Rate')).toHaveTextContent(/^Cancellation Rate0\.0%$/)
+  expect(card('Cancellation Rate')).not.toHaveClass('border-destructive')
+})
+
+it('shows loading instead of figures while the summary is on its way', () => {
+  serveOrders(mockOrders)
+  vi.mocked(useSalesOrderSummary).mockReturnValue(queryLoading<SalesOrderSummary>())
+  renderPage()
+
+  expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument()
+  expect(screen.queryByText('Total Orders')).not.toBeInTheDocument()
+  expect(screen.getByText('ORD-001')).toBeInTheDocument()
+})
+
+it('offers a retry instead of false zeros when the summary fails, keeping the order list', async () => {
+  const retry = vi.fn()
+  const unavailable = { name: 'ApiError', status: 503, message: 'Summary unavailable' } satisfies ApiError & Error
+  serveOrders(mockOrders)
+  vi.mocked(useSalesOrderSummary).mockReturnValue(queryError<SalesOrderSummary, typeof unavailable>(unavailable, retry))
+  renderPage()
+
+  expect(screen.getByRole('alert')).toHaveTextContent('Summary unavailable')
+  expect(screen.queryByText('Total Orders')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('chart')).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(retry).toHaveBeenCalledOnce()
+  expect(screen.getByText('ORD-001')).toBeInTheDocument()
+  expect(screen.getByDisplayValue(new Date().toISOString().slice(0, 10))).toBeInTheDocument()
+})
+
+it('asks for the summary and the list with the newly chosen dates', () => {
+  serveOrders(mockOrders)
+  renderPage()
+
+  fireEvent.change(screen.getByDisplayValue(new Date().toISOString().slice(0, 10)), { target: { value: '2030-01-31' } })
+
+  expect(vi.mocked(useSalesOrderSummary).mock.lastCall?.[0]).toEqual({
+    date_from: expect.any(String), date_to: '2030-01-31',
+  })
+  expect(useSalesOrdersFiltered).toHaveBeenLastCalledWith(expect.objectContaining({ date_to: '2030-01-31' }))
 })
 
 it('renders SKU code in SKU tab', async () => {
@@ -142,6 +217,7 @@ it('returns to the first page when narrowing the order list to a status and a pl
   await user.click(screen.getByRole('button', { name: 'Next' }))
   expect(screen.getByText('Page 2 of 2')).toBeVisible()
 
+  const [[datesOnly]] = vi.mocked(useSalesOrderSummary).mock.calls
   const [status, platform] = screen.getAllByRole('combobox')
   await user.click(status)
   await user.click(screen.getByRole('option', { name: 'COMPLETED' }))
@@ -151,6 +227,9 @@ it('returns to the first page when narrowing the order list to a status and a pl
   expect(useSalesOrdersFiltered).toHaveBeenLastCalledWith(expect.objectContaining({
     page: 1, status: 'COMPLETED', platform: 'TIKTOK',
   }))
+  expect(Object.keys(datesOnly).sort()).toEqual(['date_from', 'date_to'])
+  for (const [params] of vi.mocked(useSalesOrderSummary).mock.calls) expect(params).toEqual(datesOnly)
+  expect(useSalesOrdersFiltered).not.toHaveBeenCalledWith(expect.objectContaining({ page_size: 500 }))
   expect(screen.getByText('ORD-002')).toBeVisible()
   expect(screen.queryByText('ORD-001')).not.toBeInTheDocument()
   expect(screen.queryByText('ORD-003')).not.toBeInTheDocument()
@@ -191,14 +270,13 @@ function serveOrders(results: SalesOrder[]) {
   vi.mocked(useAllVariants).mockReturnValue(queryPending())
 }
 
-it('adds decimal-string revenue as numbers and marks a loss', () => {
+it('shows decimal-string money in the list and marks a loss', () => {
   serveOrders([
     { ...salesOrderFixture, net_revenue: '100000.00' },
     { ...salesOrderFixture, id: 'o2', order_number: 'ORD-002', net_revenue: '50000.00', gross_profit: '-9.00' },
   ])
   renderPage()
 
-  expect(screen.getByText(/Rp\s150\.000/)).toBeInTheDocument()
   expect(screen.getByText(/-Rp\s9/)).toHaveClass('text-destructive')
   const column = screen.getAllByRole('columnheader').findIndex(h => h.textContent === 'COGS')
   const row = screen.getByRole('row', { name: /ORD-001/ })

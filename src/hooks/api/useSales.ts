@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
-  getSalesOrders, getSalesOrder,
+  getSalesOrders, getSalesOrder, getSalesOrderSummary,
   createSalesOrder, confirmSalesOrder, cancelSalesOrder,
   getReturns,
 } from '../../api/sales'
@@ -60,5 +60,13 @@ export const useSalesOrdersFiltered = (params: Record<string, string | number>) 
   useQuery({
     queryKey: salesOrderKeys.list(params),
     queryFn: () => getSalesOrders(params),
+    staleTime: STALE_VOLATILE,
+  })
+
+// Keyed under lists() so every mutation that refreshes the order list refreshes the summary too
+export const useSalesOrderSummary = (params: { date_from: string; date_to: string }) =>
+  useQuery({
+    queryKey: [...salesOrderKeys.lists(), 'summary', params],
+    queryFn: () => getSalesOrderSummary(params),
     staleTime: STALE_VOLATILE,
   })

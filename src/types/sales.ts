@@ -75,3 +75,10 @@ export interface SalesReturn {
   items: SalesReturnItem[]
   cdate: string
 }
+
+export interface SalesOrderSummary {
+  total_orders: number
+  net_revenue: `${number}`
+  cancelled_orders: number
+  daily_orders: { date: string; count: number }[]
+}
