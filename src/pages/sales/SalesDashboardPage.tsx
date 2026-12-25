@@ -9,6 +9,7 @@ import { Badge } from '../../components/ui/badge'
 import { Input } from '../../components/ui/input'
 import { Pagination } from '../../components/Pagination'
 import { PlatformBadge } from '../../components/ui/PlatformBadge'
+import { OrderNumber } from '../../components/ui/OrderNumber'
 import { formatIDR, formatDate } from '../../lib/utils'
 import { Loading, ErrorState, Empty, QueryState } from '../../components/ui/queryPrimitives'
 import { useSalesOrdersFiltered, useSalesOrderSummary } from '../../hooks/api/useSales'
@@ -118,7 +119,7 @@ export default function SalesDashboardPage() {
     }
     return listData.results.map(so => (
       <TableRow key={so.id}>
-        <TableCell className="font-mono text-xs">{so.order_number}</TableCell>
+        <TableCell className="font-mono text-xs"><OrderNumber number={so.order_number} typed={so.marketplace_order_number} /></TableCell>
         <TableCell className="text-muted-foreground text-xs">{formatDate(so.order_date)}</TableCell>
         <TableCell><Badge variant={statusVariant[so.status]}>{so.status}</Badge></TableCell>
         <TableCell><PlatformBadge platform={so.platform} /></TableCell>

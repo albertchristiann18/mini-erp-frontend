@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Pagination } from '../../components/Pagination'
 import { SalesOrderFormModal } from './SalesOrderFormModal'
 import { PlatformBadge } from '../../components/ui/PlatformBadge'
+import { OrderNumber } from '../../components/ui/OrderNumber'
 import { formatIDR, formatDate } from '../../lib/utils'
 import { toast } from '../../lib/toast'
 import { Plus } from 'lucide-react'
@@ -86,7 +87,7 @@ export default function SalesOrdersPage() {
     }
     return orders.map(so => (
       <TableRow key={so.id}>
-        <TableCell className="font-mono text-xs">{so.order_number}</TableCell>
+        <TableCell className="font-mono text-xs"><OrderNumber number={so.order_number} typed={so.marketplace_order_number} /></TableCell>
         <TableCell><PlatformBadge platform={so.platform} /></TableCell>
         <TableCell>—</TableCell>
         <TableCell><Badge variant={statusVariant[so.status]}>{so.status}</Badge></TableCell>

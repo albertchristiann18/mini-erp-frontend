@@ -1,4 +1,5 @@
 import { Lock, Pencil } from 'lucide-react'
+import { OrderNumber } from '../../components/ui/OrderNumber'
 import { Empty } from '../../components/ui/queryPrimitives'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
 import { channelName } from '../../hooks/finance/financePeriod'
@@ -48,7 +49,7 @@ export function CogsRegisterTable({ listing, kind, channels, scopes, scope }: Co
         {!scope.startsWith('entity:') && <TableCell>{scopes?.entities.find(entity => entity.id === row.entity)?.name ?? 'Entity'}</TableCell>}
         {'confirmed' in row ? <>
           <TableCell><Time value={row.confirmed} /></TableCell>
-          <TableCell>{row.order_number}</TableCell>
+          <TableCell><OrderNumber number={row.order_number} typed={row.marketplace_order_number} /></TableCell>
           <TableCell>{eventLabels[row.event]}</TableCell>
           <TableCell><Time value={row.occurred_at} /></TableCell>
           <TableCell>{channelName(row.channel, channels)}</TableCell>

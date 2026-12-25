@@ -663,3 +663,23 @@ it('lets the user retry or leave when the linked sale cannot be loaded', async (
   expect(refetch).toHaveBeenCalled()
   expect(screen.getByRole('button', { name: 'Show all orders' })).toBeInTheDocument()
 })
+
+it('shows the typed number under the generated one, and nothing extra when it is blank or the same', () => {
+  vi.mocked(useSalesOrders).mockReturnValue(querySuccess({
+    results: [
+      { ...salesOrderFixture, marketplace_order_number: 'MP-2001' },
+      { ...salesOrderFixture, id: 'o2', order_number: 'ORD-002', marketplace_order_number: '   ' },
+      { ...salesOrderFixture, id: 'o3', order_number: 'ORD-003', marketplace_order_number: 'ORD-003' },
+    ],
+    count: 3, next: null, previous: null,
+  }))
+  renderPage()
+
+  const typed = screen.getByText('MP-2001')
+  expect(typed.closest('td')).toHaveTextContent('ORD-001')
+  for (const number of ['ORD-002', 'ORD-003']) {
+    const cell = screen.getByRole('cell', { name: number })
+    expect(cell.textContent).toBe(number)
+    expect(cell.children).toHaveLength(0)
+  }
+})

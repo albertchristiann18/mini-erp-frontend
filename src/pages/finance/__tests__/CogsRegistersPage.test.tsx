@@ -17,7 +17,7 @@ registerApiServer()
 
 const saleRow = {
   id: 'item-1', event: 'SALE', occurred_at: '2026-02-01T12:00:00Z', refund: null, confirmed: '2026-02-01T12:00:00Z',
-  order_id: 'order-1', order_number: 'ORD-123', channel: 'shop-1', sku: 'SKU-123', quantity: 2, cogs_per_unit: '200',
+  order_id: 'order-1', order_number: 'ORD-123', marketplace_order_number: null, channel: 'shop-1', sku: 'SKU-123', quantity: 2, cogs_per_unit: '200',
   cogs: '400', gross: '1000', fifo_layers: [], fifo_layers_complete: true, entity: 'entity-1', status: 'OPEN',
 }
 
@@ -152,7 +152,7 @@ const eventRows = [
   { ...saleRow, id: 'return-1', event: 'RETURN', occurred_at: '2026-02-05T03:30:00Z', quantity: -1, cogs: '-200', gross: '0' },
   // Same id as the sale on purpose: ids come from different tables.
   { ...saleRow, event: 'REFUND', occurred_at: '2026-02-06T04:00:00Z', refund: '750', sku: null, quantity: 0, cogs_per_unit: '0', cogs: '0', gross: '0' },
-  { ...saleRow, id: 'release-1', event: 'PRE_GO_LIVE_RELEASE', occurred_at: '2026-02-07T05:00:00Z', confirmed: null, order_id: null, order_number: null, sku: null, quantity: 0, cogs_per_unit: '0', cogs: '0' },
+  { ...saleRow, id: 'release-1', event: 'PRE_GO_LIVE_RELEASE', occurred_at: '2026-02-07T05:00:00Z', confirmed: null, order_id: null, order_number: null, marketplace_order_number: null, sku: null, quantity: 0, cogs_per_unit: '0', cogs: '0' },
 ]
 
 async function renderSales(results: object[], status: 'OPEN' | 'CLOSED' = 'OPEN') {
@@ -228,4 +228,14 @@ it('still displays a month closed before events were recorded', async () => {
   expect(cell(0, 'Event date/time (WIB)')).toHaveTextContent('1 Feb 2026, 19:00')
   expect(cell(0, 'Refund')).toBeEmptyDOMElement()
   expect(cell(0, 'Status')).toHaveTextContent('Closed')
+})
+
+it('shows the typed number under the generated one on sale and event rows', async () => {
+  const typed = { ...saleRow, marketplace_order_number: 'MP-2001' }
+  const { cell } = await renderSales([typed, { ...typed, id: 'item-1-cancellation', event: 'CANCELLATION' }])
+
+  for (const row of [0, 1]) {
+    expect(cell(row, 'Order ID')).toHaveTextContent('ORD-123')
+    expect(within(cell(row, 'Order ID')).getByText('MP-2001')).toBeInTheDocument()
+  }
 })
