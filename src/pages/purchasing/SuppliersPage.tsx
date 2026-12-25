@@ -12,7 +12,7 @@ import { SupplierFormModal } from './SupplierFormModal'
 import { Loading, ErrorState } from '../../components/ui/queryPrimitives'
 import { toast } from '../../lib/toast'
 import type { Supplier } from '../../types/inventory'
-import type { ApiError } from '../../lib/errors'
+import { serverMessage, type ApiError } from '../../lib/errors'
 
 export default function SuppliersPage() {
   const { user } = useAuth()
@@ -113,8 +113,8 @@ export default function SuppliersPage() {
                           try {
                             await updateMutation.mutateAsync({ id: s.id, data: { is_active: !s.is_active } })
                             toast.success(s.is_active ? 'Supplier deactivated' : 'Supplier activated')
-                          } catch {
-                            toast.error('Failed to update supplier')
+                          } catch (err) {
+                            toast.error(serverMessage(err as ApiError, 'Failed to update supplier'))
                           }
                         }}
                       >
@@ -153,8 +153,8 @@ export default function SuppliersPage() {
                   await deleteMutation.mutateAsync(supplierToDelete.id)
                   toast.success('Supplier deleted')
                   setSupplierToDelete(undefined)
-                } catch {
-                  toast.error('Failed to delete supplier')
+                } catch (err) {
+                  toast.error(serverMessage(err as ApiError, 'Failed to delete supplier'))
                 }
               }}
             >

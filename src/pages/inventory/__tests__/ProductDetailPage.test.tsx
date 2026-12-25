@@ -225,7 +225,7 @@ it('sends null when saving empty supplier link', async () => {
 })
 
 it('shows error toast when save fails and dialog stays open', async () => {
-  mockMutateAsync.mockRejectedValue(new Error('network error'))
+  mockMutateAsync.mockRejectedValue({ status: 500, message: 'An unexpected error occurred.' })
   mockUseAuth.mockReturnValue({ user: { is_staff: true } })
   mockUseProduct.mockReturnValue({ data: baseProduct, isLoading: false })
   mockUseSaveVariants.mockReturnValue({ mutateAsync: vi.fn(), isPending: false })
@@ -275,4 +275,21 @@ it('shows ErrorState when useProduct fetch fails', () => {
 
   expect(screen.getByRole('alert')).toBeInTheDocument()
   expect(screen.getByText('Product not found.')).toBeInTheDocument()
+})
+
+it('shows the stock cost of each variant as Cost (COGS)', () => {
+  mockUseAuth.mockReturnValue({ user: { is_staff: true } })
+  mockUseProduct.mockReturnValue({
+    data: {
+      ...baseProduct,
+      variants: [{ id: 'v1', sku_variant_code: 'TST-RED', base_price: 90000, current_cogs: 0, unit_stock_cost: '62500.00', stock_cost_total: '125000.00', is_active: true, total_available_qty: 2 }],
+    },
+    isLoading: false,
+  })
+  mockUseSaveVariants.mockReturnValue({ mutateAsync: vi.fn(), isPending: false })
+  mockUseProductSuppliers.mockReturnValue({ data: undefined })
+
+  renderPage()
+
+  expect(screen.getByRole('cell', { name: '62.500' })).toBeInTheDocument()
 })

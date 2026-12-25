@@ -13,8 +13,7 @@ import type { ApiError } from '../../lib/errors'
 
 function reportMutationError<T extends FieldValues>(form: UseFormReturn<T>, err: unknown) {
   const error = err as ApiError
-  applyApiErrors(form, error)
-  if (!error.fieldErrors) toast.error(error.message)
+  if (!applyApiErrors(form, error)) toast.error(error.message)
 }
 
 const profileSchema = z.object({

@@ -25,6 +25,30 @@ interface BasicInfoSectionProps {
   productId: string | null
 }
 
+function MeasureInput({ form, name, className }: {
+  form: UseFormReturn<ProductFormValues>
+  name: 'weight' | 'length' | 'width' | 'height'
+  className?: string
+}) {
+  const error = form.formState.errors[name]
+  return (
+    <>
+      <Input
+        id={name}
+        type="number"
+        // No min/step limits here: the browser would block the submit before the field message shows.
+        step="any"
+        placeholder="0"
+        className={className}
+        aria-invalid={!!error}
+        aria-describedby={error ? `${name}-error` : undefined}
+        {...form.register(name, { setValueAs: (v: string | number) => (v === '' ? 0 : Number(v)) })}
+      />
+      {error && <p id={`${name}-error`} className="text-xs text-destructive mt-1">{error.message}</p>}
+    </>
+  )
+}
+
 export function BasicInfoSection({
   form,
   categories,
@@ -115,30 +139,26 @@ export function BasicInfoSection({
       </div>
 
       <div className="grid grid-cols-[200px_1fr] items-start gap-4 mb-5">
-        <label className="font-medium text-sm pt-2.5">Weight (gram)</label>
-        <Input
-          type="number"
-          min="0"
-          {...register('weight', { valueAsNumber: true })}
-          placeholder="0"
-          className="max-w-[200px]"
-        />
+        <label htmlFor="weight" className="font-medium text-sm pt-2.5">Weight (gram)</label>
+        <div>
+          <MeasureInput form={form} name="weight" className="max-w-[200px]" />
+        </div>
       </div>
 
       <div className="grid grid-cols-[200px_1fr] items-start gap-4 mb-5">
         <label className="font-medium text-sm pt-2.5">Dimensions (cm)</label>
         <div className="grid grid-cols-3 gap-3 max-w-[400px]">
           <div>
-            <p className="text-xs text-muted-foreground mb-1">Length</p>
-            <Input type="number" min="0" {...register('length', { valueAsNumber: true })} placeholder="0" />
+            <label htmlFor="length" className="block text-xs text-muted-foreground mb-1">Length</label>
+            <MeasureInput form={form} name="length" />
           </div>
           <div>
-            <p className="text-xs text-muted-foreground mb-1">Width</p>
-            <Input type="number" min="0" {...register('width', { valueAsNumber: true })} placeholder="0" />
+            <label htmlFor="width" className="block text-xs text-muted-foreground mb-1">Width</label>
+            <MeasureInput form={form} name="width" />
           </div>
           <div>
-            <p className="text-xs text-muted-foreground mb-1">Height</p>
-            <Input type="number" min="0" {...register('height', { valueAsNumber: true })} placeholder="0" />
+            <label htmlFor="height" className="block text-xs text-muted-foreground mb-1">Height</label>
+            <MeasureInput form={form} name="height" />
           </div>
         </div>
       </div>

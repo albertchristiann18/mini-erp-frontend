@@ -10,10 +10,11 @@ import { Loading } from '../../components/ui/queryPrimitives'
 import { useColorAbbreviations, useUpsertColorAbbreviation, useDeleteColorAbbreviation } from '../../hooks/purchasing/useSourcingPool'
 import { toast } from '../../lib/toast'
 import type { ColorAbbreviation } from '../../types/purchasing'
+import { serverMessage, type ApiError } from '../../lib/errors'
 
 const schema = z.object({
   color_name: z.string().min(1, 'Color name is required'),
-  abbreviation: z.string().min(1, 'Abbreviation is required').max(20, 'Max 20 characters'),
+  abbreviation: z.string().min(1, 'Abbreviation is required').max(20, 'Max 20 characters').toUpperCase(),
 })
 
 type FormValues = z.infer<typeof schema>
@@ -44,8 +45,8 @@ export default function ColorAbbreviationsPage() {
       toast.success(editingItem ? 'Color updated' : 'Color added')
       setDialogOpen(false)
       reset()
-    } catch {
-      toast.error('Failed to save color')
+    } catch (err) {
+      toast.error(serverMessage(err as ApiError, 'Failed to save color'))
     }
   }
 
@@ -53,7 +54,7 @@ export default function ColorAbbreviationsPage() {
     if (!window.confirm(`Delete color "${item.color_name}"?`)) return
     deleteMutation.mutateAsync(item.color_name)
       .then(() => toast.success('Color deleted'))
-      .catch(() => toast.error('Failed to delete color'))
+      .catch((err: ApiError) => toast.error(serverMessage(err, 'Failed to delete color')))
   }
 
   if (isLoading) {
@@ -150,10 +151,6 @@ export default function ColorAbbreviationsPage() {
                 id="abbreviation"
                 {...register('abbreviation')}
                 placeholder="e.g. DSR"
-                onChange={(e) => {
-                  const synthetic = { target: { value: e.target.value.toUpperCase(), name: 'abbreviation' } }
-                  register('abbreviation').onChange(synthetic)
-                }}
               />
               <p className="text-[10px] text-muted-foreground mt-0.5">
                 Keep it short (2–4 uppercase letters). It appears in auto-generated SKU codes.

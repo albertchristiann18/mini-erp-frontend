@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Loading } from '../../components/ui/queryPrimitives'
 import { toast } from '../../lib/toast'
 import type { BusinessEntity } from '../../types/inventory'
+import { serverMessage, type ApiError } from '../../lib/errors'
 
 export default function BusinessEntitiesPage() {
   const { user } = useAuth()
@@ -57,8 +58,8 @@ export default function BusinessEntitiesPage() {
         toast.success('Business entity created')
       }
       setShowModal(false)
-    } catch {
-      toast.error('Failed to save business entity')
+    } catch (err) {
+      toast.error(serverMessage(err as ApiError, 'Failed to save business entity'))
     }
   }
 
@@ -123,8 +124,8 @@ export default function BusinessEntitiesPage() {
                           try {
                             await updateMutation.mutateAsync({ id: be.id, data: { is_active: !be.is_active } })
                             toast.success(be.is_active ? 'Business entity deactivated' : 'Business entity activated')
-                          } catch {
-                            toast.error('Failed to update business entity')
+                          } catch (err) {
+                            toast.error(serverMessage(err as ApiError, 'Failed to update business entity'))
                           }
                         }}
                       >

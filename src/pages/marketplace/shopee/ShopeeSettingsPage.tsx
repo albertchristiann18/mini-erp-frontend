@@ -22,7 +22,7 @@ import {
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from '../../../components/ui/dialog'
-import type { ApiError } from '../../../lib/errors'
+import { serverMessage, type ApiError } from '../../../lib/errors'
 
 const PAGE_SIZE = 20
 
@@ -81,9 +81,8 @@ export default function ShopeeSettingsPage() {
       toast.success('Shop created')
       setDialogOpen(false)
     } catch (err) {
-      applyApiErrors(form, err as ApiError)
-      if (!(err as ApiError).fieldErrors) {
-        toast.error('Failed to create shop')
+      if (!applyApiErrors(form, err as ApiError)) {
+        toast.error(serverMessage(err as ApiError, 'Failed to create shop'))
       }
     }
   }

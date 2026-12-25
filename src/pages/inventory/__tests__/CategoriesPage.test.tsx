@@ -217,7 +217,7 @@ it('test_delete_category_blocked_shows_sku_modal', async () => {
     isLoading: false,
   })
   mockUseUpdateCategory.mockReturnValue({ mutateAsync: vi.fn(), isPending: false })
-  mockDeleteMutateAsync.mockRejectedValue({ response: { data: { products: [{ name: 'Dress Floral', sku_code: 'DRS-001' }, { name: 'Jeans Slim', sku_code: 'DRS-002' }] } } })
+  mockDeleteMutateAsync.mockRejectedValue({ status: 409, message: 'Cannot delete category', body: { products: [{ name: 'Dress Floral', sku_code: 'DRS-001' }, { name: 'Jeans Slim', sku_code: 'DRS-002' }] } })
   mockUseDeleteCategory.mockReturnValue({ mutateAsync: mockDeleteMutateAsync, isPending: false })
 
   renderPage()
@@ -259,7 +259,7 @@ it('submits category search and displays the empty result', async () => {
   await user.keyboard('{Enter}')
 
   expect(screen.getByText('No categories found')).toBeInTheDocument()
-  expect(mockUseCategories).toHaveBeenLastCalledWith({ page: 1, page_size: 20, search: 'Shoes' })
+  expect(mockUseCategories).toHaveBeenLastCalledWith({ page: 1, page_size: 20, include_inactive: 'true', search: 'Shoes' })
 })
 
 it('reports a rejected status change and deactivates the selected category on retry', async () => {

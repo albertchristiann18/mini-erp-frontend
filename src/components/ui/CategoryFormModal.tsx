@@ -10,6 +10,7 @@ import { Textarea } from './textarea'
 import { Button } from './button'
 import { toast } from '../../lib/toast'
 import type { Category } from '../../types/inventory'
+import { serverMessage, type ApiError } from '../../lib/errors'
 
 const schema = z.object({
   name: z.string().min(1, 'Name is required'),
@@ -60,8 +61,8 @@ export function CategoryFormModal({ open, onClose, category, onCreated }: Props)
         onCreated?.(newCategory)
         handleClose()
       }
-    } catch {
-      toast.error('Failed to save category')
+    } catch (err) {
+      toast.error(serverMessage(err as ApiError, 'Failed to save category'))
     }
   }
 

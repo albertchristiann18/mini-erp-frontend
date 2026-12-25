@@ -9,7 +9,7 @@ import { useSettleReceivable } from '../../hooks/api/useFinance'
 import { toast } from '../../lib/toast'
 import { applyApiErrors } from '../../lib/formHelpers'
 import { formatIDR } from '../../lib/utils'
-import type { ApiError } from '../../lib/errors'
+import { serverMessage, type ApiError } from '../../lib/errors'
 
 interface Props {
   open: boolean
@@ -45,9 +45,8 @@ export function SettleReceivableModal({ open, onClose, arId, expectedAmount, set
       toast.success('Receivable settled')
       handleClose()
     } catch (err) {
-      applyApiErrors(form, err as ApiError)
-      if (!(err as ApiError).fieldErrors) {
-        toast.error('Failed to settle receivable')
+      if (!applyApiErrors(form, err as ApiError)) {
+        toast.error(serverMessage(err as ApiError, 'Failed to settle receivable'))
       }
     }
   }

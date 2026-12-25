@@ -7,7 +7,7 @@ const mockUploadProductPhoto = vi.fn()
 
 vi.mock('../../../hooks/api/inventory', () => ({
   useCreateProduct: () => ({ mutateAsync: mockCreateProduct, isPending: false }),
-  useSuppliers: () => ({ data: { results: [] } }),
+  useActiveSuppliers: () => ({ data: [] }),
   useUploadAnyProductPhoto: () => ({ mutateAsync: mockUploadProductPhoto }),
   useCategories: () => ({
     data: {

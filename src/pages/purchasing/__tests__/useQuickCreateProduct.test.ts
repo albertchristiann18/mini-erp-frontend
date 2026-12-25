@@ -11,7 +11,7 @@ const mockUploadPhoto = vi.fn()
 
 vi.mock('../../../hooks/api/inventory', () => ({
   useCreateProduct: () => ({ mutateAsync: mockCreateProduct, isPending: false }),
-  useSuppliers: () => ({ data: { results: [] } }),
+  useActiveSuppliers: () => ({ data: [{ id: 'sup1', name: 'Alpha' }] }),
   useUploadAnyProductPhoto: () => ({ mutateAsync: mockUploadPhoto }),
 }))
 
@@ -59,9 +59,9 @@ describe('initial state', () => {
     expect(result.current.isSubmitting).toBe(false)
   })
 
-  it('exposes supplierOptions from useSuppliers', () => {
+  it('exposes supplierOptions from useActiveSuppliers', () => {
     const { result } = renderQuickCreate()
-    expect(result.current.supplierOptions).toEqual([])
+    expect(result.current.supplierOptions).toEqual([{ id: 'sup1', name: 'Alpha' }])
   })
 })
 

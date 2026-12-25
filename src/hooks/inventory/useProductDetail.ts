@@ -23,7 +23,7 @@ import { productKeys } from '../../lib/inventoryKeys'
 import { buildDims } from './productDetailHelpers'
 import type { VariantDimension, ProductVariant, ProductPhoto } from '../../types/inventory'
 import type { SaveVariantsPayload } from '../../api/inventory'
-import type { ApiError } from '../../lib/errors'
+import { serverMessage, type ApiError } from '../../lib/errors'
 
 // ─── Public result type ───────────────────────────────────────────────────────
 
@@ -105,7 +105,7 @@ export function useProductDetail(): UseProductDetailResult {
   const variants = product?.variants ?? []
   const photos = product?.photos ?? []
   const rawOpts = product?.variant_options as Record<string, string[]> | undefined
-  const dims = buildDims(rawOpts)
+  const dims = buildDims(rawOpts, product?.dim1_key, product?.dim2_key)
   const activeVariants = variants.filter(v => v.is_active)
   const marketplaceIds = [...new Set(
     variants.flatMap(v => (v.marketplace_listings ?? []).map((l: { marketplace_id: string }) => l.marketplace_id))
@@ -146,8 +146,8 @@ export function useProductDetail(): UseProductDetailResult {
       toast.success('Prices saved')
       setEditingPrices(false)
       setEditedPrices({})
-    } catch {
-      toast.error('Failed to save prices')
+    } catch (err) {
+      toast.error(serverMessage(err as ApiError, 'Failed to save prices'))
     } finally {
       setIsSavingPrices(false)
     }
@@ -163,8 +163,8 @@ export function useProductDetail(): UseProductDetailResult {
       })
       toast.success('Supplier link updated')
       setEditingSupplierLinkId(null)
-    } catch {
-      toast.error('Failed to update supplier link')
+    } catch (err) {
+      toast.error(serverMessage(err as ApiError, 'Failed to update supplier link'))
     }
   }
 

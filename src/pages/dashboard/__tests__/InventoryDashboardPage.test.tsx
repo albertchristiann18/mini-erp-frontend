@@ -31,6 +31,8 @@ const mockProducts = [
         total_qty: 10,
         warehouse_stocks: { w1: 6, w2: 4 },
         current_cogs: 50000,
+        unit_stock_cost: '50000.00',
+        stock_cost_total: '500000.00',
         base_price: 100000,
       },
       {
@@ -41,6 +43,8 @@ const mockProducts = [
         total_qty: 0,
         warehouse_stocks: { w1: 0, w2: 0 },
         current_cogs: 45000,
+        unit_stock_cost: '45000.00',
+        stock_cost_total: '0.00',
         base_price: 95000,
       },
     ],
@@ -59,6 +63,8 @@ const mockProducts = [
         total_qty: 200,
         warehouse_stocks: { w1: 200, w2: 0 },
         current_cogs: 120000,
+        unit_stock_cost: '120000.00',
+        stock_cost_total: '24000000.00',
         base_price: 250000,
       },
     ],
@@ -79,6 +85,8 @@ const manyProducts = Array.from({ length: 6 }, (_, i) => ({
       total_qty: 10,
       warehouse_stocks: { w1: 5, w2: 5 },
       current_cogs: 50000,
+      unit_stock_cost: '50000.00',
+      stock_cost_total: '500000.00',
       base_price: 100000,
     },
   ],
@@ -278,4 +286,19 @@ it('shows error state with message and retry button when inventory summary fetch
   expect(screen.getByRole('alert')).toBeInTheDocument()
   expect(screen.getByText('Server error')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument()
+})
+
+it('shows cost, cost total and margin from the stock cost, not current_cogs', () => {
+  const variant = { ...mockProducts[0].variants[0], current_cogs: 0, unit_stock_cost: '62500.00', stock_cost_total: '612345.00' }
+  const empty = { ...mockProducts[0].variants[1], current_cogs: 45000, unit_stock_cost: '0.00', stock_cost_total: '0.00' }
+  vi.mocked(useInventorySummary).mockReturnValue(hookResult({
+    ...mockSummaryData, products: [{ ...mockProducts[0], variants: [variant, empty] }],
+  }))
+  vi.mocked(useAvgSales).mockReturnValue(hookResult(mockAvgSalesData))
+  renderPage()
+
+  expect(screen.getByRole('row', { name: /TSH-001-BLK-M/ })).toHaveTextContent(/62\.500.*100\.000.*37\.5%.*612\.345/)
+  const emptyRow = screen.getByRole('row', { name: /TSH-001-WHT-L/ })
+  expect(emptyRow).not.toHaveTextContent('45.000')
+  expect(emptyRow).not.toHaveTextContent('%')
 })

@@ -10,6 +10,7 @@ import { Textarea } from '../../components/ui/textarea'
 import { Button } from '../../components/ui/button'
 import { toast } from '../../lib/toast'
 import type { Supplier } from '../../types/inventory'
+import { serverMessage, type ApiError } from '../../lib/errors'
 
 const schema = z.object({
   name: z.string().min(1, 'Name is required'),
@@ -70,8 +71,8 @@ export function SupplierFormModal({ open, onClose, supplier, onCreated }: Props)
         onCreated?.(newSupplier)
         handleClose()
       }
-    } catch {
-      toast.error('Failed to save supplier')
+    } catch (err) {
+      toast.error(serverMessage(err as ApiError, 'Failed to save supplier'))
     }
   }
 

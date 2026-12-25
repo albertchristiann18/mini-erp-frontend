@@ -9,7 +9,8 @@ import { useState, useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from '../../lib/toast'
 import type { PurchaseOrderDetail } from '../../types/purchasing'
-import { HEADER_FIELD_LABELS, computeItemStockData, isCompleteNewItem, describeMissingNewItemFields, isReceiptIncrease } from './purchaseOrderDetailHelpers'
+import { HEADER_FIELD_LABELS, computeItemStockData, isCompleteNewItem, describeMissingNewItemFields, isReceiptIncrease, apiErrorLines } from './purchaseOrderDetailHelpers'
+import { serverMessage, type ApiError } from '../../lib/errors'
 import type {
   ModalDraftItem,
   NewItem,
@@ -224,13 +225,10 @@ export function usePurchaseOrderDetail({
       toast.success('Purchase order created')
       cancelEditMode()
       navigate(`/purchasing/orders/${result.id}`)
-    } catch (err: unknown) {
-      const data = (err as { response?: { data?: Record<string, unknown> } })?.response?.data
-      if (data && typeof data === 'object') {
-        const messages = Object.entries(data).map(([f, m]) => `${HEADER_FIELD_LABELS[f] ?? f}: ${Array.isArray(m) ? m.join(', ') : String(m)}`)
-        if (messages.length > 0) { setValidationErrors(messages); return }
-      }
-      toast.error('Failed to create purchase order')
+    } catch (err) {
+      const messages = apiErrorLines(err as ApiError)
+      if (messages.length > 0) { setValidationErrors(messages); return }
+      toast.error(serverMessage(err as ApiError, 'Failed to create purchase order'))
     }
   }
 
@@ -290,13 +288,10 @@ export function usePurchaseOrderDetail({
         toast.info(`PDF compressed to reduce size: ${compressed.map((f: string) => HEADER_FIELD_LABELS[f] ?? f).join(', ')}`)
       }
       cancelEditMode()
-    } catch (err: unknown) {
-      const data = (err as { response?: { data?: Record<string, unknown> } })?.response?.data
-      if (data && typeof data === 'object') {
-        const messages = Object.entries(data).map(([f, m]) => `${HEADER_FIELD_LABELS[f] ?? f}: ${Array.isArray(m) ? m.join(', ') : String(m)}`)
-        if (messages.length > 0) { setValidationErrors(messages); return }
-      }
-      toast.error('Failed to save')
+    } catch (err) {
+      const messages = apiErrorLines(err as ApiError)
+      if (messages.length > 0) { setValidationErrors(messages); return }
+      toast.error(serverMessage(err as ApiError, 'Failed to save'))
     }
   }
 

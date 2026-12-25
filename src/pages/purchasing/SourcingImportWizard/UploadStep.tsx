@@ -36,6 +36,8 @@ export function UploadStep({
   onBack,
   onContinue,
 }: UploadStepProps) {
+  // Row 1 is the header: an error there refuses the sheet, it does not skip a data row.
+  const skippedRows = previewResult?.errors.filter(err => (err.row ?? 0) > 1).length
   return (
     <>
       <label className="flex flex-col items-center justify-center border-2 border-dashed rounded-lg p-6 cursor-pointer hover:bg-muted/20">
@@ -58,10 +60,12 @@ export function UploadStep({
         <div className="space-y-4">
           {previewResult.errors.length > 0 && (
             <div className="rounded-md bg-amber-50 border border-amber-200 p-3 space-y-1">
-              <p className="text-xs font-medium text-amber-700">Errors — {previewResult.errors.length} rows skipped</p>
+              <p className="text-xs font-medium text-amber-700">
+                {skippedRows ? `Errors — ${skippedRows} rows skipped` : 'Errors'}
+              </p>
               {previewResult.errors.map((err, i) => (
                 <p key={i} className="text-xs text-amber-600">
-                  {err.row != null ? `Row ${err.row}: ` : ''}{err.message ?? err.errors?.join(', ')}
+                  {err.row ? `Row ${err.row}: ` : ''}{err.message ?? err.errors?.join(', ')}
                 </p>
               ))}
             </div>

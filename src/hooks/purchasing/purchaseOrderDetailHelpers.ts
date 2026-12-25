@@ -3,6 +3,7 @@
  * field labels, shared types, and stock-data computation.
  */
 import type { PurchaseOrder, PurchaseOrderDetail, ReplenishmentItem } from '../../types/purchasing'
+import type { ApiError } from '../../lib/errors'
 
 // ─── Shared data types ────────────────────────────────────────────────────────
 
@@ -197,4 +198,10 @@ export function computeItemStockData(
   const doiAfter = avg > 0 ? Math.round(upcoming / avg) : null
   const recommendedQty = avg > 0 ? Math.max(0, Math.ceil(avg * 90 - soh - incoming)) : null
   return { soh, incoming, upcoming, avg, doi, doiAfter, hasSnapshot, recommendedQty }
+}
+
+/** The server's reasons as lines for the Save Error dialog. */
+export function apiErrorLines({ fieldErrors = {} }: ApiError): string[] {
+  if (fieldErrors.error) return [fieldErrors.error]
+  return Object.entries(fieldErrors).map(([field, message]) => `${HEADER_FIELD_LABELS[field] ?? field}: ${message}`)
 }

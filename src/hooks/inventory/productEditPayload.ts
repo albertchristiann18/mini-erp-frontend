@@ -7,7 +7,9 @@ import type { Product, VariantDimension, DimensionImage } from '../../types/inve
 import type { VariantRow } from './types'
 import type { ProductFormValues } from './productEditHelpers'
 import { toDimensions } from './productEditHelpers'
+import { dimRank } from './productDetailHelpers'
 import { toast } from '../../lib/toast'
+import type { SaveVariantItem } from '../../api/inventory'
 
 // ─── Dimension change detection ───────────────────────────────────────────────
 
@@ -58,6 +60,24 @@ export function buildCreatePayload(
   }
 }
 
+/**
+ * newProductSku is set only right after a create: codes the user did not type then get the
+ * product number. Dimension keys come from the row, which may predate a rename or swap.
+ */
+export function buildVariantItems(
+  rows: VariantRow[], newProductSku: string | undefined, dim1Key: string, dim2Key: string,
+): SaveVariantItem[] {
+  const rank = dimRank(dim1Key, dim2Key)
+  return rows.map(r => {
+    // Object.keys alone puts a variation named with a number first.
+    const [key1 = '', key2 = ''] = Object.keys(r.variantValues).sort((a, b) => rank(a) - rank(b))
+    const sku = newProductSku && !r.skuTyped
+      ? suggestSku(newProductSku, toDimensions(key1, [], key2, []), r.variantValues)
+      : r.sku_variant_code
+    return { ...(r.id ? { id: r.id } : {}), variant_values: r.variantValues, sku_variant_code: sku, base_price: r.base_price }
+  }) as SaveVariantItem[]
+}
+
 // ─── Row generators for dimension option additions ────────────────────────────
 
 export function suggestSku(
@@ -67,13 +87,22 @@ export function suggestSku(
   categoryCode?: string,
 ): string {
   const parts: string[] = []
-  if (categoryCode) parts.push(categoryCode.toUpperCase())
-  if (productSku) parts.push(productSku.toUpperCase())
+  // The product code already starts with the category code.
+  const prefix = productSku || categoryCode
+  if (prefix) parts.push(prefix.toUpperCase())
   for (const dim of dims) {
     const valId = vv[dim.id]
     if (valId) parts.push(valId.toUpperCase().replace(/[^A-Z0-9]/g, ''))
   }
-  return parts.join('-')
+  const sku = parts.join('-')
+  // The server's own placeholder variant already holds <product code>-DEFAULT.
+  return productSku && sku === `${productSku.toUpperCase()}-DEFAULT` ? `${sku}-1` : sku
+}
+
+/** The price every remaining row has, else 0. Number(): rows loaded from the API may hold a string. */
+function sharedPrice(rows: VariantRow[]): number {
+  const prices = new Set(rows.filter(r => !r.removed).map(r => Number(r.base_price)))
+  return prices.size === 1 ? [...prices][0] : 0
 }
 
 /** Build new VariantRow entries for dim1 additions (given new dim1 value, existing dim2 values). */
@@ -88,12 +117,12 @@ export function makeNewRowsForDim1(
       for (const d2Val of dim2Options) {
         const vv = { [dim1Key]: newVal, [dim2Key]: d2Val }
         const exists = rows.some(r => !r.removed && r.variantValues[dim1Key] === newVal && r.variantValues[dim2Key] === d2Val)
-        if (!exists) newRows.push({ variantValues: vv, sku_variant_code: suggestSku(productSku, toDimensions(dim1Key, dim1NewOptions, dim2Key, dim2Options), vv, categoryCode), base_price: 0, current_cogs: 0, total_available_qty: 0, hasStock: false, removed: false, photoUrl: null, pendingPhoto: null })
+        if (!exists) newRows.push({ variantValues: vv, sku_variant_code: suggestSku(productSku, toDimensions(dim1Key, dim1NewOptions, dim2Key, dim2Options), vv, categoryCode), base_price: sharedPrice(rows), current_cogs: 0, total_available_qty: 0, hasStock: false, removed: false, photoUrl: null, pendingPhoto: null })
       }
     } else {
       const vv = { [dim1Key]: newVal }
       const exists = rows.some(r => !r.removed && r.variantValues[dim1Key] === newVal)
-      if (!exists) newRows.push({ variantValues: vv, sku_variant_code: suggestSku(productSku, toDimensions(dim1Key, dim1NewOptions, dim2Key, dim2Options), vv, categoryCode), base_price: 0, current_cogs: 0, total_available_qty: 0, hasStock: false, removed: false, photoUrl: null, pendingPhoto: null })
+      if (!exists) newRows.push({ variantValues: vv, sku_variant_code: suggestSku(productSku, toDimensions(dim1Key, dim1NewOptions, dim2Key, dim2Options), vv, categoryCode), base_price: sharedPrice(rows), current_cogs: 0, total_available_qty: 0, hasStock: false, removed: false, photoUrl: null, pendingPhoto: null })
     }
   }
   return newRows
@@ -110,10 +139,20 @@ export function makeNewRowsForDim2(
     for (const d1Val of dim1Options) {
       const vv = { [dim1Key]: d1Val, [dim2Key]: newVal }
       const exists = rows.some(r => !r.removed && r.variantValues[dim1Key] === d1Val && r.variantValues[dim2Key] === newVal)
-      if (!exists) newRows.push({ variantValues: vv, sku_variant_code: suggestSku(productSku, toDimensions(dim1Key, dim1Options, dim2Key, dim2NewOptions), vv, categoryCode), base_price: 0, current_cogs: 0, total_available_qty: 0, hasStock: false, removed: false, photoUrl: null, pendingPhoto: null })
+      if (!exists) newRows.push({ variantValues: vv, sku_variant_code: suggestSku(productSku, toDimensions(dim1Key, dim1Options, dim2Key, dim2NewOptions), vv, categoryCode), base_price: sharedPrice(rows), current_cogs: 0, total_available_qty: 0, hasStock: false, removed: false, photoUrl: null, pendingPhoto: null })
     }
   }
   return newRows
+}
+
+/** Rows without a second value are replaced by the combinations; rows with stock stay. */
+export function dropRowsWithoutDim2(rows: VariantRow[], dim2Key: string): VariantRow[] {
+  return rows.map(r => !r.removed && !r.hasStock && !r.variantValues[dim2Key] ? { ...r, removed: true, droppedForDim2: true } : r)
+}
+
+export function restoreRowsDroppedForDim2(rows: VariantRow[], dim1Key: string, dim1Options: string[]): VariantRow[] {
+  // The mark is cleared even when the row stays removed, so a later round cannot restore a duplicate.
+  return rows.map(r => r.droppedForDim2 ? { ...r, removed: !dim1Options.includes(r.variantValues[dim1Key]), droppedForDim2: false } : r)
 }
 
 // ─── Dimension image mutation handler factories ───────────────────────────────

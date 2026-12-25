@@ -864,3 +864,23 @@ it('test_resolve_preserves_distinct_rows_across_multiple_conflicts', async () =>
     })
   })
 })
+
+it('shows why a whole sheet was refused', async () => {
+  vi.mocked(usePreviewSourcingPool).mockReturnValue({
+    mutate: vi.fn((_file, callbacks) => {
+      callbacks?.onSuccess?.({
+        errors: [{ row: 0, message: "Sheet named 'Items' not found." }],
+        valid: [], dim_mismatches: [], missing_colors: [], missing_product_names: [],
+      })
+    }),
+    isPending: false,
+  } as unknown as ReturnType<typeof usePreviewSourcingPool>)
+  renderWizard()
+  await goToUploadStep()
+  await selectFile()
+  await userEvent.click(screen.getByText('Preview'))
+
+  expect(screen.getByText("Sheet named 'Items' not found.")).toBeInTheDocument()
+  expect(screen.queryByText(/rows skipped/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/Row 0/)).not.toBeInTheDocument()
+})

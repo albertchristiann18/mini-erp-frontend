@@ -49,7 +49,7 @@ describe('marketplace API hooks', () => {
   ])('sends the correct processed filter when viewing $filter Shopee logs', async ({ filter, processed }) => {
     const log = { id: 'log-1', processed: processed === 'true' }
     let params: URLSearchParams | undefined
-    server.use(http.get(`${apiBaseUrl}/api/shopee/webhook-logs/`, ({ request }) => {
+    server.use(http.get(`${apiBaseUrl}/shopee/webhook-logs/`, ({ request }) => {
       params = new URL(request.url).searchParams
       return HttpResponse.json({ count: 21, next: null, previous: '?page=1', results: [log] })
     }))
@@ -63,7 +63,7 @@ describe('marketplace API hooks', () => {
 
   it('reports a Shopee synchronization failure for the selected shop', async () => {
     server.use(
-      http.post(`${apiBaseUrl}/api/shopee/shops/shopee-1/trigger_sync/`, () =>
+      http.post(`${apiBaseUrl}/shopee/shops/shopee-1/trigger_sync/`, () =>
         HttpResponse.json({ detail: 'A sync is already running.' }, { status: 409 })),
     )
 
@@ -79,7 +79,7 @@ describe('marketplace API hooks', () => {
   it('returns the first Shopee shop page when no page was selected', async () => {
     const shop = { id: 'shopee-1', shop_name: 'Example' }
     let params: URLSearchParams | undefined
-    server.use(http.get(`${apiBaseUrl}/api/shopee/shops/`, ({ request }) => {
+    server.use(http.get(`${apiBaseUrl}/shopee/shops/`, ({ request }) => {
       params = new URL(request.url).searchParams
       return HttpResponse.json({ count: 1, next: null, previous: null, results: [shop] })
     }))
@@ -94,11 +94,11 @@ describe('marketplace API hooks', () => {
     let expiresAt = '2026-02-10T12:00:00Z'
     const freshExpiration = '2026-02-17T12:00:00Z'
     server.use(
-      http.get(`${apiBaseUrl}/api/tiktok/shops/`, () => HttpResponse.json({
+      http.get(`${apiBaseUrl}/tiktok/shops/`, () => HttpResponse.json({
         count: 1, next: null, previous: null,
         results: [{ id: 'tiktok-1', token_expires_at: expiresAt }],
       })),
-      http.post(`${apiBaseUrl}/api/tiktok/shops/tiktok-1/refresh_token/`, () => {
+      http.post(`${apiBaseUrl}/tiktok/shops/tiktok-1/refresh_token/`, () => {
         expiresAt = freshExpiration
         return HttpResponse.json({ id: 'tiktok-1', token_expires_at: expiresAt })
       }),
@@ -119,7 +119,7 @@ describe('marketplace API hooks', () => {
 
   it('returns an empty TikTok webhook logs page as a successful response', async () => {
     let params: URLSearchParams | undefined
-    server.use(http.get(`${apiBaseUrl}/api/tiktok/webhook-logs/`, ({ request }) => {
+    server.use(http.get(`${apiBaseUrl}/tiktok/webhook-logs/`, ({ request }) => {
       params = new URL(request.url).searchParams
       return HttpResponse.json({ count: 0, next: null, previous: null, results: [] })
     }))
@@ -177,7 +177,7 @@ describe('marketplace API hooks', () => {
   })
 
   it('creates and edits a Shopee shop and reports why deleting it was rejected', async () => {
-    const url = `${apiBaseUrl}/api/shopee/shops/`
+    const url = `${apiBaseUrl}/shopee/shops/`
     const createPayload = {
       shop_name: 'Shopee Store', shop_id: 101, partner_id: 201,
       partner_key: 'fixture-key', access_token: 'fixture-access', refresh_token: 'fixture-refresh',
@@ -207,7 +207,7 @@ describe('marketplace API hooks', () => {
   })
 
   it('uses the TikTok shop identifier for warehouse updates and removal', async () => {
-    const url = `${apiBaseUrl}/api/tiktok/shops/`
+    const url = `${apiBaseUrl}/tiktok/shops/`
     const createPayload = {
       company: 'company-1', shop_id: 'provider-shop-1', shop_name: 'TikTok Shop',
       app_key: 'fixture-key', app_secret: 'fixture-secret',

@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { usePurchaseOrder, useUpdatePurchaseOrder, useCreatePurchaseOrder, useReplenishment } from '../../hooks/api/usePurchasing'
-import { useWarehouses, useSuppliers, useUploadAnyVariantPhoto } from '../../hooks/api/inventory'
+import { useWarehouses, useActiveSuppliers, useUploadAnyVariantPhoto } from '../../hooks/api/inventory'
 import { useAuth } from '../../contexts/AuthContext'
 import { usePurchaseOrderDetail } from '../../hooks/purchasing/usePurchaseOrderDetail'
 import { getCurrencySymbol, formatForeignAmount } from '../../hooks/purchasing/purchaseOrderDetailHelpers'
@@ -50,8 +50,7 @@ export default function PurchaseOrderDetailPage() {
   const updateMutation = useUpdatePurchaseOrder()
   const { data: warehouseData } = useWarehouses()
   const warehouses = warehouseData?.results ?? []
-  const { data: suppliersData } = useSuppliers({ active_only: 'true' })
-  const suppliers = suppliersData?.results ?? []
+  const { data: suppliers = [] } = useActiveSuppliers()
   const { data: replenishData } = useReplenishment()
   const stockMap = useMemo<Map<string, ReplenishmentItem>>(() => {
     const m = new Map<string, ReplenishmentItem>()
@@ -229,6 +228,7 @@ export default function PurchaseOrderDetailPage() {
           </div>
         </div>
         <div className="overflow-x-auto">
+          {!isCreating && vm.editMode && !po?.editable_fields?.order_detail?.includes('unit_price_foreign') && <p className="px-6 pt-3 text-xs text-muted-foreground">Unit price can only be changed in Draft.</p>}
           {vm.editMode && vm.receivingStock && <div className="px-6 py-3"><ReceiptDateField value={vm.receiptDate} onChange={vm.setReceiptDate} /></div>}
           <OrderItemsTable po={po} isCreating={isCreating} editMode={vm.editMode} groupBy={vm.groupBy}
             hasDiscount={vm.hasDiscount} deletedDetailIds={vm.deletedDetailIds} newItems={vm.newItems}

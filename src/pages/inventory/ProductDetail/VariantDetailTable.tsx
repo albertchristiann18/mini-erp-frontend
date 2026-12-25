@@ -76,7 +76,7 @@ export function VariantDetailTable({
                   ))}
                   <td className="px-4 py-3 font-mono text-xs">{v.sku_variant_code}</td>
                   <td className="px-4 py-3 text-muted-foreground">
-                    {fmtNum(v.current_cogs)}
+                    {fmtNum(Number(v.unit_stock_cost ?? 0))}
                   </td>
                   <td className="px-4 py-3">
                     {editingPrices ? (
