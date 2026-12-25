@@ -2,12 +2,13 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { beforeEach, vi, it, expect } from 'vitest'
+import { afterEach, beforeEach, vi, it, expect } from 'vitest'
 import { toast } from '../../../lib/toast'
 import { useAuth } from '../../../contexts/AuthContext'
 import { useVariantSearch, useWarehouses } from '../../../hooks/api/inventory'
 import { authSession, idleMutation, queryError, queryLoading, queryPending, querySuccess } from '../../../test/queryHookFixtures'
 import { salesOrderFixture } from '../../../test/salesOrderFixture'
+import { normalizeError } from '../../../lib/errors'
 import SalesOrdersPage from '../SalesOrdersPage'
 
 vi.mock('../../../lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
@@ -33,8 +34,12 @@ import { useSalesOrders, useSalesOrder, useConfirmSalesOrder, useCancelSalesOrde
 
 const mockOrders = [salesOrderFixture]
 
-beforeEach(() => {
+afterEach(() => {
   vi.useRealTimers()
+  vi.unstubAllEnvs()
+})
+
+beforeEach(() => {
   vi.mocked(toast.error).mockClear()
   vi.mocked(useSalesOrder).mockReturnValue(queryPending())
   vi.mocked(useAuth).mockReset()
@@ -121,20 +126,143 @@ it('shows confirm and cancellation outcomes for the selected open order', async 
   const pending = within(screen.getByRole('row', { name: /ord-002/i }))
 
   await user.click(pending.getByRole('button', { name: 'Confirm' }))
+  const confirming = within(screen.getByRole('dialog', { name: 'Confirm order' }))
+  const confirmSubmit = confirming.getByRole('button', { name: 'Confirm order' })
+  await user.click(confirmSubmit)
   expect(toast.error).toHaveBeenLastCalledWith('Failed to confirm order')
-  await user.click(pending.getByRole('button', { name: 'Confirm' }))
+  await user.click(confirmSubmit)
   expect(toast.error).toHaveBeenLastCalledWith(reason)
-  await user.click(pending.getByRole('button', { name: 'Confirm' }))
+  expect(confirming.getByLabelText(dateLabel)).not.toHaveAccessibleDescription()
+  await user.click(confirmSubmit)
   expect(toast.success).toHaveBeenCalledWith('Order confirmed')
-  expect(confirm.mock.calls).toEqual([['o2'], ['o2'], ['o2']])
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
   await user.click(pending.getByRole('button', { name: 'Cancel' }))
+  const cancelling = within(screen.getByRole('dialog', { name: 'Cancel order' }))
+  const cancelSubmit = cancelling.getByRole('button', { name: 'Cancel order' })
+  await user.click(cancelSubmit)
   expect(toast.error).toHaveBeenLastCalledWith('Failed to cancel order')
-  await user.click(pending.getByRole('button', { name: 'Cancel' }))
+  await user.click(cancelSubmit)
   expect(toast.error).toHaveBeenLastCalledWith(reason)
-  await user.click(pending.getByRole('button', { name: 'Cancel' }))
+  await user.click(cancelSubmit)
   expect(toast.success).toHaveBeenCalledWith('Order cancelled')
-  expect(cancel.mock.calls).toEqual([['o2'], ['o2'], ['o2']])
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+const dateLabel = 'Date and time (WIB)'
+// 09:15:42.123456 WIB: the seconds are lost by the field, so only the original string keeps them.
+const saleDate = '2026-05-01T02:15:42.123456Z'
+
+async function openSaleDialog(action: 'Confirm' | 'Cancel', save: ReturnType<typeof useConfirmSalesOrder>['mutateAsync']) {
+  const user = userEvent.setup()
+  vi.mocked(useAuth).mockReturnValue(authSession(true))
+  vi.mocked(useConfirmSalesOrder).mockReturnValue(idleMutation({ mutateAsync: save }))
+  vi.mocked(useCancelSalesOrder).mockReturnValue(idleMutation({ mutateAsync: save }))
+  vi.mocked(useSalesOrders).mockReturnValue(querySuccess({
+    results: [{ ...salesOrderFixture, status: 'PENDING', order_date: saleDate }], count: 1, next: null, previous: null,
+  }))
+  renderPage()
+  await user.click(screen.getByRole('button', { name: action }))
+  const dialog = screen.getByRole('dialog', { name: `${action} order` })
+  const view = within(dialog)
+  return { user, dialog, date: view.getByLabelText(dateLabel), submit: view.getByRole('button', { name: `${action} order` }) }
+}
+
+it('prefills the sale date, focuses it and confirms an untouched date with the exact original value', async () => {
+  const save = vi.fn().mockResolvedValue(undefined)
+  const { user, dialog, date, submit } = await openSaleDialog('Confirm', save)
+
+  expect(dialog).toHaveTextContent('ORD-001')
+  expect(date).toHaveValue('2026-05-01T09:15')
+  expect(date).toHaveFocus()
+  await user.click(submit)
+
+  expect(save).toHaveBeenCalledWith({ id: 'o1', occurred_at: saleDate })
+})
+
+it('leaves the date out when cancelling with the prefilled time', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-06-01T02:30:45.000Z'))
+  const save = vi.fn().mockResolvedValue(undefined)
+  const { user, date, submit } = await openSaleDialog('Cancel', save)
+
+  expect(date).toHaveValue('2026-06-01T09:30')
+  await user.click(submit)
+
+  expect(save.mock.calls[0][0]).toEqual({ id: 'o1' })
+  expect(save.mock.calls[0][0]).not.toHaveProperty('occurred_at')
+})
+
+it.each(['Confirm', 'Cancel'] as const)('reads an edited date as WIB when the machine is elsewhere (%s)', async action => {
+  vi.stubEnv('TZ', 'America/New_York')
+  expect(new Date('2026-05-01T00:00:00Z').getTimezoneOffset()).toBe(240)
+  const save = vi.fn().mockResolvedValue(undefined)
+  const { user, date, submit } = await openSaleDialog(action, save)
+
+  fireEvent.change(date, { target: { value: '2026-05-02T13:45' } })
+  await user.click(submit)
+
+  expect(save).toHaveBeenCalledWith({ id: 'o1', occurred_at: '2026-05-02T06:45:00.000Z' })
+})
+
+it('refuses a confirmation date before the sale without sending anything', async () => {
+  const save = vi.fn()
+  const { user, date, submit } = await openSaleDialog('Confirm', save)
+
+  fireEvent.change(date, { target: { value: '2026-05-01T09:14' } })
+  date.blur()
+  let describedOnFocus: string | null = null
+  date.addEventListener('focus', () => { describedOnFocus = date.getAttribute('aria-describedby') })
+  await user.click(submit)
+
+  expect(describedOnFocus).toBe('sale-action-date-error')
+
+  expect(date).toHaveAccessibleDescription('Date cannot be before the sale.')
+  expect(date).toHaveFocus()
+  expect(save).not.toHaveBeenCalled()
+})
+
+it('asks for a date when the field was emptied', async () => {
+  const save = vi.fn()
+  const { user, date, submit } = await openSaleDialog('Cancel', save)
+
+  fireEvent.change(date, { target: { value: '' } })
+  await user.click(submit)
+
+  expect(date).toHaveAccessibleDescription('Enter a date and time.')
+  expect(date).toHaveFocus()
+  expect(save).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['a closed month', 409, { code: 'period_closed' }, 'This date is in a closed month. Choose a date in an open month.'],
+  ['a future date', 400, { error: 'Date cannot be in the future.' }, 'Date cannot be in the future.'],
+  ['cancelling before confirmation', 400, { error: 'Date cannot be before the order was confirmed.' }, 'Date cannot be before the order was confirmed.'],
+  ['a field error', 400, { occurred_at: ['Datetime has wrong format.'] }, 'Datetime has wrong format.'],
+])('shows %s under the date and focuses it', async (_, status, data, message) => {
+  const save = vi.fn().mockRejectedValue(normalizeError({ response: { status, data } }))
+  const { user, date, submit } = await openSaleDialog('Cancel', save)
+  date.blur()
+  let describedOnFocus: string | null = null
+  date.addEventListener('focus', () => { describedOnFocus = date.getAttribute('aria-describedby') })
+
+  await user.click(submit)
+
+  expect(describedOnFocus).toBe('sale-action-date-error')
+  expect(date).toHaveAccessibleDescription(message)
+  expect(date).toHaveFocus()
+  expect(toast.error).not.toHaveBeenCalled()
+})
+
+it('disables the button while the sale is being saved and reports success', async () => {
+  let finish: () => void = () => {}
+  const { user, submit } = await openSaleDialog('Confirm', vi.fn(() => new Promise<void>(resolve => { finish = resolve })))
+
+  await user.click(submit)
+
+  expect(submit).toBeDisabled()
+  await act(async () => { finish() })
+  expect(toast.success).toHaveBeenCalledWith('Order confirmed')
 })
 
 it('returns to the first page when filtering orders by status', async () => {

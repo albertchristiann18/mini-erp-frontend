@@ -2,8 +2,12 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
-import { vi, it, expect } from 'vitest'
+import { afterEach, vi, it, expect } from 'vitest'
 import BulkStockUpdatePage from '../BulkStockUpdatePage'
+import { normalizeError } from '../../../lib/errors'
+import { toast } from '../../../lib/toast'
+
+vi.mock('../../../lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 vi.mock('../../../hooks/api/inventory', () => ({
   useWarehouses: vi.fn(),
@@ -237,4 +241,87 @@ it('shows correct After value for Remove type and highlights red when negative',
   const afterCell = screen.getByText('0')
   expect(afterCell).toBeInTheDocument()
   expect(afterCell).toHaveClass('text-red-600')
+})
+
+afterEach(() => { vi.useRealTimers() })
+
+const dateLabel = 'Date and time (WIB)'
+const saved = { summary: { successful: 2, failed: 0 } }
+
+async function prepareBatch(save: ReturnType<typeof vi.fn>, isPending = false) {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-06-01T02:30:45.000Z'))
+  vi.mocked(toast.error).mockClear()
+  vi.mocked(toast.success).mockClear()
+  vi.mocked(useWarehouses).mockReturnValue(hookResult(mockWarehouses))
+  vi.mocked(useAdjustStock).mockReturnValue({ mutateAsync: save, isPending } as never)
+  vi.mocked(useSearchVariantStocks).mockReturnValue(searchMutationResult(vi.fn().mockResolvedValue(mockVariants)))
+  renderPage()
+  const user = userEvent.setup()
+  await user.type(screen.getByPlaceholderText('Search by product name or SKU...'), 'Shirt{Enter}')
+  for (const [row, result] of [0, 2].entries()) {
+    await user.click(screen.getAllByRole('button', { name: /\+ add/i })[result])
+    await user.click(screen.getAllByRole('combobox')[row * 2])
+    await user.click(screen.getByRole('option', { name: /warehouse a/i }))
+    await user.type(screen.getAllByLabelText('Qty')[row], '1')
+    await user.type(screen.getAllByLabelText('Unit Cost (IDR)')[row], '5')
+  }
+  return { user, date: screen.getByLabelText(dateLabel) }
+}
+
+const update = () => screen.getByRole('button', { name: /^(update|updating)/i })
+
+it('sends no date at all when the prefilled time is left alone', async () => {
+  const save = vi.fn().mockResolvedValue(saved)
+  const { user, date } = await prepareBatch(save)
+  expect(date).toHaveValue('2026-06-01T09:30')
+
+  await user.click(update())
+
+  expect(save.mock.calls[0][0]).toHaveLength(2)
+  for (const item of save.mock.calls[0][0]) expect(item).not.toHaveProperty('occurred_at')
+  expect(toast.success).toHaveBeenCalledWith('Updated 2 stocks')
+})
+
+it('puts the edited date on every item, keeps it after a failure and starts fresh after success', async () => {
+  const save = vi.fn()
+    .mockRejectedValueOnce(normalizeError({ response: { status: 400, data: { error: 'Insufficient costed stock.' } } }))
+    .mockResolvedValueOnce(saved)
+  const { user, date } = await prepareBatch(save)
+  fireEvent.change(date, { target: { value: '2026-05-02T13:45' } })
+
+  await user.click(update())
+
+  expect(toast.error).toHaveBeenCalledWith('Insufficient costed stock.')
+  expect(date).not.toHaveAccessibleDescription()
+  expect(date).toHaveValue('2026-05-02T13:45')
+  await user.click(update())
+  expect(save.mock.calls[1][0].map((item: { occurred_at?: string }) => item.occurred_at))
+    .toEqual(['2026-05-02T06:45:00.000Z', '2026-05-02T06:45:00.000Z'])
+
+  vi.setSystemTime(new Date('2026-06-01T03:00:00.000Z'))
+  await user.click(screen.getAllByRole('button', { name: /\+ add/i })[0])
+  expect(screen.getByLabelText(dateLabel)).toHaveValue('2026-06-01T10:00')
+})
+
+it.each([
+  ['a closed month', 409, { code: 'period_closed' }, 'This date is in a closed month. Choose a date in an open month.'],
+  ['a future date', 400, { error: 'Date cannot be in the future.' }, 'Date cannot be in the future.'],
+])('shows %s under the date and focuses it', async (_, status, data, message) => {
+  const save = vi.fn().mockRejectedValue(normalizeError({ response: { status, data } }))
+  const { user, date } = await prepareBatch(save)
+  let describedOnFocus: string | null = null
+  date.addEventListener('focus', () => { describedOnFocus = date.getAttribute('aria-describedby') })
+
+  await user.click(update())
+
+  expect(describedOnFocus).toBe('bulk-stock-date-error')
+  expect(date).toHaveAccessibleDescription(message)
+  expect(date).toHaveFocus()
+  expect(toast.error).not.toHaveBeenCalled()
+})
+
+it('disables the update button while saving', async () => {
+  await prepareBatch(vi.fn(), true)
+  expect(update()).toBeDisabled()
 })

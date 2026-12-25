@@ -12,6 +12,7 @@ import { useState, useEffect } from 'react'
 import { useProductVariantStocks, useWarehouses, useAdjustStock, useInventorySummary } from '../api/inventory'
 import { useAuth } from '../../contexts/AuthContext'
 import { toast } from '../../lib/toast'
+import { useActionDate } from '../useActionDate'
 import type { ProductVariantStock, Warehouse, PaginatedResponse } from '../../types/inventory'
 import type { ApiError } from '../../lib/errors'
 import { type AdjustType, type PendingChange, type StockCostInput, computePreview, indexStockSummary, costedStockUpdate, stockAdjustmentError } from './stockHelpers'
@@ -76,6 +77,8 @@ export interface UseStockPageResult {
 
   // mutation
   adjustIsPending: boolean
+  /** Present while something is staged. */
+  dateField: ReturnType<typeof useActionDate>['field'] | undefined
 
   // bulk edit modal
   showBulkEditModal: boolean
@@ -125,6 +128,8 @@ export function useStockPage(): UseStockPageResult {
 
   const totalPages = data ? Math.ceil(data.count / 20) : 1
   const canEdit = !!selectedWarehouse
+  const hasStaged = Object.keys(pending).length + Object.keys(rowTypes).length > 0
+  const date = useActionDate('stock-date', hasStaged)
 
   // ── staging ──────────────────────────────────────────────────────────────────
 
@@ -177,13 +182,15 @@ export function useStockPage(): UseStockPageResult {
       toast.error('Enter a whole quantity and complete the unit cost or reduction reason for each change.')
       return
     }
+    const when = date.read()
+    if (!when) return
     try {
-      await adjustMutation.mutateAsync(updates)
+      await adjustMutation.mutateAsync(updates.map(update => ({ ...update, ...when })))
       toast.success(`Saved ${updates.length} change${updates.length > 1 ? 's' : ''}`)
       toSave.forEach(unstage)
       setSelected(prev => { const next = new Set(prev); toSave.forEach(id => next.delete(id)); return next })
     } catch (error) {
-      toast.error(stockAdjustmentError(error))
+      if (!date.fail(error)) toast.error(stockAdjustmentError(error))
     }
   }
 
@@ -255,6 +262,8 @@ export function useStockPage(): UseStockPageResult {
     selectedVariants,
     refetch,
     adjustIsPending: adjustMutation.isPending,
+    // Shown whenever anything is staged, so a chosen date is never held out of sight.
+    dateField: hasStaged ? date.field : undefined,
     showBulkEditModal,
     setShowBulkEditModal,
   }

@@ -55,10 +55,10 @@ it('refreshes the order list as an order is created, confirmed and cancelled', a
   expect(created).toEqual(newOrder)
   await waitFor(() => expect(result.current.orders.data?.results).toEqual([pending]))
 
-  await act(async () => { await result.current.confirm.mutateAsync('order-1') })
+  await act(async () => { await result.current.confirm.mutateAsync({ id: 'order-1' }) })
   await waitFor(() => expect(result.current.orders.data?.results).toEqual([confirmed]))
 
-  await act(async () => { await result.current.cancel.mutateAsync('order-1') })
+  await act(async () => { await result.current.cancel.mutateAsync({ id: 'order-1' }) })
   await waitFor(() => expect(result.current.orders.data?.results).toEqual([cancelled]))
 })
 
@@ -88,7 +88,7 @@ it('loads the selected order and exposes a rejected cancellation', async () => {
   await waitFor(() => expect(result.current.order.data).toEqual(order))
 
   await act(async () => {
-    await expect(result.current.cancel.mutateAsync('order-1')).rejects.toEqual({
+    await expect(result.current.cancel.mutateAsync({ id: 'order-1' })).rejects.toEqual({
       status: 409, message: 'The order has already shipped.',
     })
   })
@@ -113,10 +113,10 @@ it('refreshes the single-sale view after confirming and cancelling it', async ()
   }), { wrapper: createQueryWrapper() })
   await waitFor(() => expect(result.current.order.data?.status).toBe('PENDING'))
 
-  await act(async () => { await result.current.confirm.mutateAsync('order-1') })
+  await act(async () => { await result.current.confirm.mutateAsync({ id: 'order-1' }) })
   await waitFor(() => expect(result.current.order.data?.status).toBe('CONFIRMED'))
 
-  await act(async () => { await result.current.cancel.mutateAsync('order-1') })
+  await act(async () => { await result.current.cancel.mutateAsync({ id: 'order-1' }) })
   await waitFor(() => expect(result.current.order.data?.status).toBe('CANCELLED'))
 })
 
@@ -217,9 +217,9 @@ it('refreshes the sales summary as an order is created, confirmed and cancelled'
   })
   await waitFor(() => expect(result.current.summary.data?.total_orders).toBe(1))
 
-  await act(async () => { await result.current.confirm.mutateAsync('order-1') })
+  await act(async () => { await result.current.confirm.mutateAsync({ id: 'order-1' }) })
   await waitFor(() => expect(result.current.summary.data?.total_orders).toBe(2))
 
-  await act(async () => { await result.current.cancel.mutateAsync('order-1') })
+  await act(async () => { await result.current.cancel.mutateAsync({ id: 'order-1' }) })
   await waitFor(() => expect(result.current.summary.data?.total_orders).toBe(3))
 })

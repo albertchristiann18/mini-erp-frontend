@@ -10,6 +10,7 @@ import { Button } from '../../../components/ui/button'
 import { Input } from '../../../components/ui/input'
 import { Badge } from '../../../components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../../components/ui/select'
+import { WibDateTimeField, type WibDateTimeFieldProps } from '../../../components/ui/WibDateTimeField'
 import type { Warehouse } from '../../../types/inventory'
 
 export interface StockToolbarProps {
@@ -26,6 +27,7 @@ export interface StockToolbarProps {
   onSaveAll: (ids: string[]) => void
   pendingIds: string[]
   onDiscardAll: () => void
+  dateField?: WibDateTimeFieldProps
 }
 
 export function StockToolbar({
@@ -42,6 +44,7 @@ export function StockToolbar({
   onSaveAll,
   pendingIds,
   onDiscardAll,
+  dateField,
 }: StockToolbarProps) {
   const navigate = useNavigate()
 
@@ -73,6 +76,7 @@ export function StockToolbar({
       <span className="text-sm text-muted-foreground">{variantCount} variants</span>
 
       <div className="ml-auto flex items-center gap-2 flex-wrap">
+        {dateField && <WibDateTimeField {...dateField} />}
         {pendingCount > 0 && (
           <>
             <Badge variant="outline" className="text-xs text-yellow-700 border-yellow-400 bg-yellow-50 dark:bg-yellow-950/30">

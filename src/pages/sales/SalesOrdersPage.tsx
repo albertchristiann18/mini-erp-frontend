@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { useSalesOrders, useSalesOrder, useConfirmSalesOrder, useCancelSalesOrder } from '../../hooks/api/useSales'
+import { useSalesOrders, useSalesOrder } from '../../hooks/api/useSales'
 import { useAuth } from '../../contexts/AuthContext'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
 import { Badge } from '../../components/ui/badge'
@@ -8,15 +8,15 @@ import { Button } from '../../components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { Pagination } from '../../components/Pagination'
 import { SalesOrderFormModal } from './SalesOrderFormModal'
+import { SaleActionDialog, type SaleAction } from './SaleActionDialog'
 import { PlatformBadge } from '../../components/ui/PlatformBadge'
 import { OrderNumber } from '../../components/ui/OrderNumber'
 import { formatIDR, formatDate } from '../../lib/utils'
-import { toast } from '../../lib/toast'
 import { Plus } from 'lucide-react'
 import { Loading, ErrorState, Empty } from '../../components/ui/queryPrimitives'
-import type { SOStatus } from '../../types/sales'
+import type { SalesOrder, SOStatus } from '../../types/sales'
 import type { BadgeProps } from '../../components/ui/badge'
-import { serverMessage, type ApiError } from '../../lib/errors'
+import type { ApiError } from '../../lib/errors'
 
 const statusVariant: Record<SOStatus, BadgeProps['variant']> = {
   PENDING: 'secondary',
@@ -33,33 +33,14 @@ export default function SalesOrdersPage() {
   const [status, setStatus] = useState<SOStatus | 'ALL'>('ALL')
   const [page, setPage] = useState(1)
   const [showModal, setShowModal] = useState(false)
+  const [saleAction, setSaleAction] = useState<{ action: SaleAction; order: SalesOrder }>()
   const [searchParams, setSearchParams] = useSearchParams()
   const orderId = searchParams.get('order')
   const list = useSalesOrders(status === 'ALL' ? undefined : status, page, !orderId)
   const single = useSalesOrder(orderId ?? '')
   const { isLoading, isError, error, refetch } = orderId ? single : list
   const orders = orderId ? single.data && [single.data] : list.data?.results
-  const confirmMutation = useConfirmSalesOrder()
-  const cancelMutation = useCancelSalesOrder()
   const totalPages = list.data ? Math.ceil(list.data.count / 20) : 1
-
-  const handleConfirm = async (id: string) => {
-    try {
-      await confirmMutation.mutateAsync(id)
-      toast.success('Order confirmed')
-    } catch (err) {
-      toast.error(serverMessage(err as ApiError, 'Failed to confirm order'))
-    }
-  }
-
-  const handleCancel = async (id: string) => {
-    try {
-      await cancelMutation.mutateAsync(id)
-      toast.success('Order cancelled')
-    } catch (err) {
-      toast.error(serverMessage(err as ApiError, 'Failed to cancel order'))
-    }
-  }
 
   function renderTableBody() {
     if (isLoading) {
@@ -99,16 +80,14 @@ export default function SalesOrdersPage() {
             <div className="flex items-center gap-1">
               {so.status === 'PENDING' && (
                 <Button size="sm" variant="outline" className="text-xs h-7 px-2"
-                  onClick={() => handleConfirm(so.id)}
-                  disabled={confirmMutation.isPending}
+                  onClick={() => setSaleAction({ action: 'confirm', order: so })}
                 >
                   Confirm
                 </Button>
               )}
               {!['COMPLETED', 'CANCELLED', 'RETURNED'].includes(so.status) && (
                 <Button size="sm" variant="ghost" className="text-xs h-7 px-2 text-red-500 hover:text-red-600"
-                  onClick={() => handleCancel(so.id)}
-                  disabled={cancelMutation.isPending}
+                  onClick={() => setSaleAction({ action: 'cancel', order: so })}
                 >
                   Cancel
                 </Button>
@@ -169,6 +148,7 @@ export default function SalesOrdersPage() {
       </div>
       {!orderId && <Pagination page={page} totalPages={totalPages} onPageChange={setPage} isLoading={isLoading} />}
       <SalesOrderFormModal open={showModal} onClose={() => setShowModal(false)} />
+      {saleAction && <SaleActionDialog {...saleAction} onClose={() => setSaleAction(undefined)} />}
     </div>
   )
 }

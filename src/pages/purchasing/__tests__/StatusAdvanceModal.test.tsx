@@ -1,15 +1,19 @@
 import { render, screen, fireEvent } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { vi, it, expect, describe, afterEach } from "vitest"
+import { vi, it, expect, describe, afterEach, type MockInstance } from "vitest"
 import { StatusAdvanceModal } from "../StatusAdvanceModal"
+import { updatePurchaseOrder } from "../../../api/purchasing"
+import { normalizeError } from "../../../lib/errors"
+import { http } from "../../../lib/http"
 import { toast } from "../../../lib/toast"
 import type { PurchaseOrder, PurchaseOrderDetail, POStatus } from "../../../types/purchasing"
 
 const mockCheckMutate = vi.fn()
 const mockUpdateMutateAsync = vi.fn()
 let mockCheckPending = false
-afterEach(() => { mockCheckPending = false })
+let mockUpdatePending = false
+afterEach(() => { mockCheckPending = false; mockUpdatePending = false })
 let mockCheckResult: { can_transition: boolean; target_status: POStatus; missing_fields: { field: string; label: string; section: string; message: string }[]; short_receipts?: { detail_id: string; shortfall_amount: string }[] }
 
 vi.mock("../../../hooks/api/usePurchasing", () => ({
@@ -20,7 +24,7 @@ vi.mock("../../../hooks/api/usePurchasing", () => ({
   }),
   useUpdatePurchaseOrder: () => ({
     mutateAsync: mockUpdateMutateAsync,
-    isPending: false,
+    isPending: mockUpdatePending,
   }),
 }))
 
@@ -754,5 +758,90 @@ describe("Confirm error handling — surfaces normalized ApiError", () => {
     await userEvent.click(confirmBtn)
 
     expect(vi.mocked(toast).error).toHaveBeenCalledWith("Network error. Please check your connection.")
+  })
+})
+
+describe("completion date", () => {
+  let patch: MockInstance | undefined
+  afterEach(() => { patch?.mockRestore() })
+
+  const dateLabel = "Date and time (WIB)"
+  const po = { ...mockPO, status: "DELIVERED" as const, order_details: [makeDetail({ id: "d1" })] }
+
+  function openCompletion(order: PurchaseOrder = po) {
+    mockCheckResult = { can_transition: true, target_status: "COMPLETED", missing_fields: [], short_receipts: [] }
+    mockUpdateMutateAsync.mockReset().mockResolvedValue({})
+    vi.mocked(toast.error).mockClear()
+    renderModal(true, "COMPLETED", order)
+    return { date: screen.getByLabelText(dateLabel), confirm: screen.getByRole("button", { name: /confirm|saving/i }) }
+  }
+
+  it("sends no date when the prefilled time is left alone, and reports success", async () => {
+    const { confirm } = openCompletion()
+    await userEvent.click(confirm)
+    expect(mockUpdateMutateAsync.mock.calls[0][0].data).not.toHaveProperty("occurred_at")
+    expect(toast.success).toHaveBeenCalledWith("Status updated to COMPLETED")
+  })
+
+  it("sends an edited date read as WIB", async () => {
+    const { date, confirm } = openCompletion()
+    fireEvent.change(date, { target: { value: "2026-05-02T13:45" } })
+    await userEvent.click(confirm)
+    expect(mockUpdateMutateAsync.mock.calls[0][0].data.occurred_at).toBe("2026-05-02T06:45:00.000Z")
+  })
+
+  it.each([
+    ["a closed month", 409, { code: "period_closed" }, "This date is in a closed month. Choose a date in an open month."],
+    ["a future date", 400, { error: "Date cannot be in the future." }, "Date cannot be in the future."],
+    ["a date before the last receipt", 400, { occurred_at: "Date cannot be before the order's last receipt or payment." }, "Date cannot be before the order's last receipt or payment."],
+  ])("shows %s under the date and focuses it", async (_, status, data, message) => {
+    const { date, confirm } = openCompletion()
+    mockUpdateMutateAsync.mockRejectedValue(normalizeError({ response: { status, data } }))
+    await userEvent.click(confirm)
+    expect(date).toHaveAccessibleDescription(message)
+    expect(date).toHaveFocus()
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["names both dates when a new receipt is dated too", true, "The completion date or the received date is in a closed month."],
+    ["names only the completion date without a new receipt", false, "This date is in a closed month. Choose a date in an open month."],
+  ])("%s", async (_, receives, message) => {
+    const { date, confirm } = openCompletion({ ...po, order_details: [makeDetail({ id: "d1", received_qty: 8, remarks: "Late" })] })
+    mockUpdateMutateAsync.mockRejectedValue(normalizeError({ response: { status: 409, data: { code: "period_closed" } } }))
+    if (receives) {
+      fireEvent.change(screen.getByDisplayValue("8"), { target: { value: "10" } })
+      fireEvent.change(screen.getByLabelText("Received Date"), { target: { value: "2026-05-15" } })
+    }
+    await userEvent.click(confirm)
+    expect(date).toHaveAccessibleDescription(message)
+  })
+
+  it("keeps other failures away from the date", async () => {
+    const { date, confirm } = openCompletion()
+    mockUpdateMutateAsync.mockRejectedValue(normalizeError({ response: { status: 400, data: { order_details: ["Not enough stock."] } } }))
+    await userEvent.click(confirm)
+    expect(toast.error).toHaveBeenCalledWith("Not enough stock.")
+    expect(date).not.toHaveAccessibleDescription()
+  })
+
+  it("disables the button while saving", () => {
+    mockUpdatePending = true
+    expect(openCompletion().confirm).toBeDisabled()
+  })
+
+  it("has no date field or key for other transitions", async () => {
+    mockCheckResult = { can_transition: true, target_status: "SHIPPED", missing_fields: [] }
+    mockUpdateMutateAsync.mockReset().mockResolvedValue({})
+    renderModal()
+    expect(screen.queryByLabelText(dateLabel)).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: /confirm/i }))
+    expect(mockUpdateMutateAsync.mock.calls[0][0].data).not.toHaveProperty("occurred_at")
+  })
+
+  it("keeps the date when the update is sent with a file", async () => {
+    patch = vi.spyOn(http, "patch").mockResolvedValue({})
+    await updatePurchaseOrder("01ABC", { delivery_order_file: new File(["x"], "do.pdf"), occurred_at: "2026-05-02T06:45:00.000Z" })
+    expect((patch.mock.calls[0]?.[1] as FormData).get("occurred_at")).toBe("2026-05-02T06:45:00.000Z")
   })
 })

@@ -182,6 +182,8 @@ export interface StockAdjustment {
   unit_cost?: string
   reason?: StockReductionReason
   note?: string
+  /** Omitted means now. */
+  occurred_at?: string
 }
 
 export interface InventorySummaryVariant {

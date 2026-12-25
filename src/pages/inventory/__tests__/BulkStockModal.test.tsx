@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { vi, it, expect, beforeAll } from 'vitest'
@@ -295,4 +295,35 @@ it('keeps prepared adjustments after rejection and saves the entire batch on ret
     { variant_id: 'v1', warehouse_id: 'w1', qty: 4, type: 'add', unit_cost: '12.34' },
     { variant_id: 'v2', warehouse_id: 'w1', qty: 2, type: 'min', reason: 'endorse' },
   ])
+})
+
+it('keeps an edited date for the retry, sends it on the item and resets it after success', async () => {
+  const user = userEvent.setup()
+  const save = vi.fn()
+    .mockRejectedValueOnce({ status: 409, message: 'An unexpected error occurred.', code: 'period_closed' })
+    .mockResolvedValueOnce({ summary: { successful: 1, failed: 0 } })
+  vi.mocked(useAllVariants).mockReturnValue(hookResult(mockVariants))
+  vi.mocked(useWarehouses).mockReturnValue(hookResult(mockWarehouses))
+  vi.mocked(useAdjustStock).mockReturnValue(idleMutation({ mutateAsync: save }))
+  renderModal()
+  await user.click(screen.getByPlaceholderText('Search variant...'))
+  await user.click(screen.getByRole('button', { name: /Shirt · Red Shirt/ }))
+  const [warehouse, operation] = screen.getAllByRole('combobox')
+  await user.click(warehouse)
+  await user.click(await screen.findByRole('option', { name: 'Warehouse A' }))
+  await user.click(operation)
+  await user.click(await screen.findByRole('option', { name: 'Add' }))
+  await user.type(screen.getByRole('spinbutton', { name: 'Qty' }), '4')
+  await user.type(screen.getByLabelText('Unit Cost (IDR)'), '12')
+  const date = screen.getByLabelText('Date and time (WIB)')
+  fireEvent.change(date, { target: { value: '2026-05-02T13:45' } })
+
+  await user.click(screen.getByRole('button', { name: 'Update Stock' }))
+  expect(date).toHaveAccessibleDescription(/closed month/)
+  expect(date).toHaveFocus()
+  expect(date).toHaveValue('2026-05-02T13:45')
+  await user.click(screen.getByRole('button', { name: 'Update Stock' }))
+
+  expect(save).toHaveBeenLastCalledWith([expect.objectContaining({ occurred_at: '2026-05-02T06:45:00.000Z' })])
+  expect(date).not.toHaveValue('2026-05-02T13:45')
 })

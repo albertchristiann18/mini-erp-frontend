@@ -50,6 +50,7 @@ export default function StockPage() {
     selectedVariants,
     refetch,
     adjustIsPending,
+    dateField,
     showBulkEditModal,
     setShowBulkEditModal,
   } = useStockPage()
@@ -71,6 +72,7 @@ export default function StockPage() {
         onSaveAll={saveChanges}
         pendingIds={pendingIds}
         onDiscardAll={clearAll}
+        dateField={dateField}
       />
 
       {canEdit && selectedIds.length > 0 && (
