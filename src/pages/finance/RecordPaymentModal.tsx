@@ -11,6 +11,7 @@ import { useRecordPayment } from '../../hooks/api/useFinance'
 import { toast } from '../../lib/toast'
 import { applyApiErrors } from '../../lib/formHelpers'
 import { formatIDR } from '../../lib/utils'
+import { jakartaDay } from '../../hooks/finance/financePeriod'
 import type { ApiError } from '../../lib/errors'
 
 const schema = z.object({
@@ -35,7 +36,7 @@ export function RecordPaymentModal({ open, onClose, apId, remainingAmount }: Pro
     resolver: zodResolver(schema),
     defaultValues: {
       payment_method: 'TRANSFER',
-      payment_date: new Date().toISOString().split('T')[0],
+      payment_date: jakartaDay(new Date().toISOString()),
     },
   })
 

@@ -49,6 +49,16 @@ function wrapper({ children }: { children: React.ReactNode }) {
 
 // ─── RecordPaymentModal ──────────────────────────────────────────────────────
 
+it('dates a new payment with the Jakarta day just after midnight in Jakarta', () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-24T18:00:00Z'))
+  vi.mocked(useRecordPayment).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
+  render(<RecordPaymentModal open={true} onClose={vi.fn()} apId="ap1" remainingAmount={500000} />, { wrapper })
+  vi.useRealTimers()
+
+  expect(screen.getByDisplayValue('2026-12-25')).toBeInTheDocument()
+})
+
 describe('RecordPaymentModal — applyApiErrors wiring', () => {
   it('surfaces field error on amount field when server returns fieldErrors', async () => {
     const mutateAsync = vi.fn().mockRejectedValue({
