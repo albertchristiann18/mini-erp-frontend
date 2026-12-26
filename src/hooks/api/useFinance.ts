@@ -13,6 +13,9 @@ import {
   accountsPayableKeys,
   accountsReceivableKeys,
   dashboardKpiKeys,
+  recapKeys,
+  pnlReportKeys,
+  financePeriodCloseKeys,
 } from '../../lib/financeKeys'
 import type { ApiError } from '../../lib/errors'
 import type { DashboardKPIs } from '../../types/finance'
@@ -79,7 +82,10 @@ export const useRecordPayment = () => {
   return useMutation({
     mutationFn: ({ id, data }: { id: string; data: Parameters<typeof recordPayment>[1] }) =>
       recordPayment(id, data),
-    onSuccess: () => qc.invalidateQueries({ queryKey: accountsPayableKeys.lists() }),
+    // The payment lowers a cash account, so every view that shows cash is stale too.
+    // Also on failure: the server may have saved the payment although the reply failed.
+    onSettled: () => Promise.all([accountsPayableKeys, recapKeys, pnlReportKeys, financePeriodCloseKeys].map(keys =>
+      qc.invalidateQueries({ queryKey: keys.lists() }))),
   })
 }
 

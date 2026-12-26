@@ -18,6 +18,7 @@ export interface AccountsPayable {
   purchase_order: string
   po_number: string
   supplier_name: string | null
+  buying_entity_id: string | null; buying_entity_name: string | null
   total_amount: number
   paid_amount: number
   remaining_amount: number
