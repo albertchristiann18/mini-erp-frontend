@@ -17,11 +17,11 @@ export const createSalesOrder = (data: SalesOrderCreatePayload): Promise<SalesOr
 export const updateSalesOrder = (id: string, data: unknown): Promise<SalesOrder> =>
   http.patch<SalesOrder>(`/sales-orders/${id}/`, data)
 
-export const confirmSalesOrder = (id: string): Promise<unknown> =>
-  http.post(`/sales-orders/${id}/confirm/`)
+export const confirmSalesOrder = (id: string, occurred_at?: string): Promise<unknown> =>
+  http.post(`/sales-orders/${id}/confirm/`, occurred_at ? { occurred_at } : undefined)
 
-export const cancelSalesOrder = (id: string): Promise<unknown> =>
-  http.post(`/sales-orders/${id}/cancel/`)
+export const cancelSalesOrder = (id: string, occurred_at?: string): Promise<unknown> =>
+  http.post(`/sales-orders/${id}/cancel/`, occurred_at ? { occurred_at } : undefined)
 
 export const getReturns = (params?: Record<string, string | number>): Promise<PaginatedResponse<SalesReturn>> =>
   http.get<PaginatedResponse<SalesReturn>>('/sales-returns/', { params })

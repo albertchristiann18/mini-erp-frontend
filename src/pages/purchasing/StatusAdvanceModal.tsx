@@ -16,6 +16,8 @@ import { RequiredFieldsList } from "./StatusAdvanceModal/RequiredFieldsList"
 import { CompletedItemsTable } from "./StatusAdvanceModal/CompletedItemsTable"
 import { TransitionWarningsPanel } from "./StatusAdvanceModal/TransitionWarningsPanel"
 import { ReceiptDateField } from "./ReceiptDateField"
+import { WibDateTimeField } from "../../components/ui/WibDateTimeField"
+import { useActionDate } from "../../hooks/useActionDate"
 import { ShortReceiptChoices } from "./StatusAdvanceModal/ShortReceiptChoices"
 import type { PurchaseOrder, POStatus } from "../../types/purchasing"
 import type { ApiError } from "../../lib/errors"
@@ -46,6 +48,7 @@ function StatusAdvanceModalSession({ open, onClose, po, targetStatus }: Props) {
   const updateMutation = useUpdatePurchaseOrder()
   const [formValues, setFormValues] = useState<Record<string, string | File>>({})
   const [receiptDate, setReceiptDate] = useState("")
+  const date = useActionDate("po-completion-date")
   const choicesForm = useForm<z.infer<typeof choicesSchema>>({ resolver: zodResolver(choicesSchema), defaultValues: { choices: {} } })
   const choices = useWatch({ control: choicesForm.control, name: "choices" })
   const { control, reset: resetFreight, setError: setFreightError } = useForm({
@@ -148,11 +151,17 @@ function StatusAdvanceModalSession({ open, onClose, po, targetStatus }: Props) {
         ? { ...item, received_date: receiptDate }
         : item)
     }
+    const when = targetStatus === "COMPLETED" ? date.read() : {}
+    if (!when) return
+    Object.assign(payload, when)
     try {
       await updateMutation.mutateAsync({ id: po.id, data: payload })
       toast.success(`Status updated to ${targetStatus}`)
       onClose()
     } catch (err) {
+      // The server refuses a closed month for a new receipt's date with the same code.
+      if (targetStatus === "COMPLETED" && date.fail(err, newReceipts.size > 0
+        ? "The completion date or the received date is in a closed month." : undefined)) return
       const apiError = err as ApiError
       const freightMessage = apiError.fieldErrors?.actual_shipping_fee
       if (freightMessage) setFreightError("actual_shipping_fee", { message: freightMessage })
@@ -255,6 +264,7 @@ function StatusAdvanceModalSession({ open, onClose, po, targetStatus }: Props) {
           ) : (
             <TransitionWarningsPanel groups={checkMutation.data?.warnings ?? []} />
           )}
+          {targetStatus === "COMPLETED" && <WibDateTimeField {...date.field} />}
         </div>
 
         <DialogFooter>

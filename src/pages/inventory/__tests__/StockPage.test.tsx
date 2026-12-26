@@ -1,8 +1,8 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
-import { vi, it, expect, beforeAll } from 'vitest'
+import { vi, it, expect, beforeAll, afterEach } from 'vitest'
 import StockPage from '../StockPage'
 
 vi.mock('../../../hooks/api/inventory', () => ({
@@ -20,6 +20,8 @@ vi.mock('../../../contexts/AuthContext', () => ({
 
 import { useProductVariantStocks, useWarehouses, useAdjustStock, useProductVariants, useAllVariants, useInventorySummary } from '../../../hooks/api/inventory'
 import { useAuth } from '../../../contexts/AuthContext'
+
+afterEach(() => { vi.useRealTimers() })
 
 beforeAll(() => {
   if (!Element.prototype.hasPointerCapture) {
@@ -390,4 +392,95 @@ it('has "All Warehouses" as the first SelectItem in the warehouse dropdown', asy
   expect(screen.getByRole('option', { name: /^all warehouses$/i })).toBeInTheDocument()
   expect(screen.getByRole('option', { name: /^warehouse a$/i })).toBeInTheDocument()
   expect(screen.getByRole('option', { name: /^warehouse b$/i })).toBeInTheDocument()
+})
+
+it('dates a row save from the field and shows a date error under it', async () => {
+  vi.mocked(useAuth).mockReturnValue(mockAuth as never)
+  vi.mocked(useProductVariantStocks).mockReturnValue(hookResult(mockStockWithVariants))
+  vi.mocked(useWarehouses).mockReturnValue(hookResult(mockWarehouses))
+  vi.mocked(useInventorySummary).mockReturnValue(hookResult({
+    products: [{ variants: [{ variant_id: 'v1', latest_layer_unit_cost: '20.25' }] }],
+  }))
+  const save = vi.fn().mockRejectedValue({ status: 400, message: 'Validation failed.', fieldErrors: { error: 'Date cannot be in the future.' } })
+  vi.mocked(useAdjustStock).mockReturnValue({ mutateAsync: save, isPending: false } as never)
+  renderPage()
+  await selectWarehouse('Warehouse A')
+  expect(screen.queryByLabelText('Date and time (WIB)')).not.toBeInTheDocument()
+  const row = within(screen.getByText('RS-001').closest('tr')!)
+  await userEvent.type(row.getByPlaceholderText('Qty'), '2')
+  await userEvent.click(row.getByTitle('Add'))
+  const date = screen.getByLabelText('Date and time (WIB)')
+  fireEvent.change(date, { target: { value: '2099-05-02T13:45' } })
+
+  await userEvent.click(row.getByRole('button', { name: 'Save' }))
+
+  expect(save).toHaveBeenCalledWith([expect.objectContaining({ occurred_at: '2099-05-02T06:45:00.000Z' })])
+  expect(date).toHaveAccessibleDescription('Date cannot be in the future.')
+  expect(date).toHaveFocus()
+  expect(date).toHaveValue('2099-05-02T13:45')
+})
+
+const dateLabel = 'Date and time (WIB)'
+
+async function stageTwoRows(save: ReturnType<typeof vi.fn>) {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-06-01T02:30:45.000Z'))
+  vi.mocked(useAuth).mockReturnValue(mockAuth as never)
+  vi.mocked(useProductVariantStocks).mockReturnValue(hookResult(mockStockWithVariants))
+  vi.mocked(useWarehouses).mockReturnValue(hookResult(mockWarehouses))
+  vi.mocked(useInventorySummary).mockReturnValue(hookResult({ products: [{ variants: [
+    { variant_id: 'v1', latest_layer_unit_cost: '20.25' }, { variant_id: 'v2', latest_layer_unit_cost: '20.25' },
+  ] }] }))
+  vi.mocked(useAdjustStock).mockReturnValue({ mutateAsync: save, isPending: false } as never)
+  renderPage()
+  await selectWarehouse('Warehouse A')
+  const rows = ['RS-001', 'BS-002'].map(sku => within(screen.getByText(sku).closest('tr')!))
+  for (const row of rows) await stage(row)
+  return rows
+}
+
+async function stage(row: ReturnType<typeof within>) {
+  await userEvent.type(row.getByPlaceholderText('Qty'), '2')
+  await userEvent.click(row.getByTitle('Add'))
+}
+
+it('keeps the chosen date for the rows still staged, then starts untouched for new work', async () => {
+  const save = vi.fn().mockResolvedValue({ results: [], errors: [], summary: { successful: 1, failed: 0 } })
+  const [first, second] = await stageTwoRows(save)
+  fireEvent.change(screen.getByLabelText(dateLabel), { target: { value: '2026-05-02T13:45' } })
+
+  await userEvent.click(first.getByRole('button', { name: 'Save' }))
+  await userEvent.click(second.getByRole('button', { name: 'Save' }))
+
+  expect(save.mock.calls.map(call => call[0][0].occurred_at))
+    .toEqual(['2026-05-02T06:45:00.000Z', '2026-05-02T06:45:00.000Z'])
+  expect(screen.queryByLabelText(dateLabel)).not.toBeInTheDocument()
+  vi.setSystemTime(new Date('2026-06-01T03:00:00.000Z'))
+  await stage(first)
+  expect(screen.getByLabelText(dateLabel)).toHaveValue('2026-06-01T10:00')
+  await userEvent.click(first.getByRole('button', { name: 'Save' }))
+  expect(save.mock.calls[2][0][0]).not.toHaveProperty('occurred_at')
+})
+
+it('keeps the date in sight while anything is staged, even with nothing ready to save', async () => {
+  const [first, second] = await stageTwoRows(vi.fn())
+  fireEvent.change(screen.getByLabelText(dateLabel), { target: { value: '2026-05-02T13:45' } })
+
+  for (const row of [first, second]) await userEvent.clear(row.getByPlaceholderText('Qty'))
+
+  expect(screen.queryByRole('button', { name: /save all/i })).not.toBeInTheDocument()
+  expect(screen.getByLabelText(dateLabel)).toHaveValue('2026-05-02T13:45')
+})
+
+it('drops a date error once another row is sent', async () => {
+  const save = vi.fn()
+    .mockRejectedValueOnce({ status: 409, message: 'An unexpected error occurred.', code: 'period_closed' })
+    .mockResolvedValueOnce({ results: [], errors: [], summary: { successful: 1, failed: 0 } })
+  const [first, second] = await stageTwoRows(save)
+  await userEvent.click(first.getByRole('button', { name: 'Save' }))
+  expect(screen.getByLabelText(dateLabel)).toHaveAccessibleDescription(/closed month/)
+
+  await userEvent.click(second.getByRole('button', { name: 'Save' }))
+
+  expect(screen.getByLabelText(dateLabel)).not.toHaveAccessibleDescription()
 })

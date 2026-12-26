@@ -7,6 +7,8 @@ import { StockCostFields } from './Stock/StockCostFields'
 import { ErrorState, Loading } from '../../components/ui/queryPrimitives'
 import { Input } from '../../components/ui/input'
 import { Button } from '../../components/ui/button'
+import { WibDateTimeField } from '../../components/ui/WibDateTimeField'
+import { useActionDate } from '../../hooks/useActionDate'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { toast } from '../../lib/toast'
 import { ArrowLeft } from 'lucide-react'
@@ -39,6 +41,7 @@ export default function BulkStockUpdatePage() {
   const [result, setResult] = useState<{ successful: number; failed: number } | null>(null)
   const searchMutation = useSearchVariantStocks()
   const isSearching = searchMutation.isPending
+  const date = useActionDate('bulk-stock-date', rows.length > 0)
 
   const handleSearch = async () => {
     const q = searchQuery.trim()
@@ -86,13 +89,15 @@ export default function BulkStockUpdatePage() {
   const { mixedWarehouses, duplicateVariants, missingStock, updates } = prepareBulkStockUpdates(rows, summary)
   const handleSubmit = async () => {
     if (!updates) return
+    const when = date.read()
+    if (!when) return
     try {
-      const res = await bulkMutation.mutateAsync(updates)
+      const res = await bulkMutation.mutateAsync(updates.map(update => ({ ...update, ...when })))
       setResult({ successful: res.summary?.successful ?? 0, failed: res.summary?.failed ?? 0 })
       toast.success(`Updated ${res.summary?.successful ?? 0} stocks`)
       setRows([])
     } catch (error) {
-      toast.error(stockAdjustmentError(error))
+      if (!date.fail(error)) toast.error(stockAdjustmentError(error))
     }
   }
 
@@ -231,6 +236,8 @@ export default function BulkStockUpdatePage() {
               </tbody>
             </table>
           </div>
+
+          <WibDateTimeField {...date.field} />
 
           <div className="flex items-center gap-3 pt-2">
             <Button

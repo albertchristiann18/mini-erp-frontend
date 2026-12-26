@@ -8,82 +8,10 @@ import { adjustmentDelta, indexStockSummary, prepareBulkStockUpdates, stockAdjus
 import { ErrorState, Loading } from '../../components/ui/queryPrimitives'
 import type { StockAdjustmentType } from '../../types/inventory'
 import { StockCostFields } from './Stock/StockCostFields'
+import { VariantCombobox } from './Stock/VariantCombobox'
+import { WibDateTimeField } from '../../components/ui/WibDateTimeField'
+import { useActionDate } from '../../hooks/useActionDate'
 import { toast } from '../../lib/toast'
-
-interface VariantComboboxProps {
-  value: string
-  onChange: (id: string) => void
-  variants: Array<{ id: string; product_name: string; name: string; sku_variant_code: string }>
-}
-
-function VariantCombobox({ value, onChange, variants }: VariantComboboxProps) {
-  const [query, setQuery] = useState('')
-  const [open, setOpen] = useState(false)
-
-  const selected = variants.find(v => v.id === value) ?? null
-  const filtered = query.trim()
-    ? variants.filter(v =>
-        v.name.toLowerCase().includes(query.toLowerCase()) ||
-        v.product_name.toLowerCase().includes(query.toLowerCase()) ||
-        v.sku_variant_code.toLowerCase().includes(query.toLowerCase())
-      )
-    : variants
-
-  return (
-    <div className="relative">
-      <input
-        className="flex h-9 w-[260px] rounded-md border border-border bg-background px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-1 focus:ring-primary placeholder:text-muted-foreground"
-        placeholder="Search variant..."
-        value={open ? query : (selected ? `${selected.product_name} · ${selected.name}` : '')}
-        onFocus={() => { setOpen(true); setQuery('') }}
-        onChange={e => setQuery(e.target.value)}
-        onKeyDown={e => {
-          if (e.key === 'Enter') {
-            e.preventDefault()
-            if (filtered.length > 0) {
-              onChange(filtered[0].id)
-              setOpen(false)
-              setQuery('')
-            }
-          }
-          if (e.key === 'Escape') {
-            setOpen(false)
-            setQuery('')
-          }
-        }}
-        onBlur={() => {
-          setTimeout(() => setOpen(false), 150)
-        }}
-        autoComplete="off"
-      />
-      {open && (
-        <div className="absolute left-0 top-full z-50 mt-1 max-h-60 w-[320px] overflow-y-auto rounded-md border bg-card shadow-lg">
-          {filtered.length === 0 ? (
-            <div className="px-3 py-4 text-center text-sm text-muted-foreground">No variants found</div>
-          ) : (
-            filtered.map(v => (
-              <button
-                key={v.id}
-                type="button"
-                onMouseDown={() => {
-                  onChange(v.id)
-                  setOpen(false)
-                  setQuery('')
-                }}
-                className={`flex w-full flex-col px-3 py-2 text-left text-sm hover:bg-accent hover:text-accent-foreground ${
-                  v.id === value ? 'bg-accent/50' : ''
-                }`}
-              >
-                <span className="font-medium">{v.product_name} · {v.name}</span>
-                <span className="text-xs text-muted-foreground font-mono">{v.sku_variant_code}</span>
-              </button>
-            ))
-          )}
-        </div>
-      )}
-    </div>
-  )
-}
 
 interface Row {
   id: number
@@ -110,6 +38,7 @@ export function BulkStockModal({ open, onClose }: Props) {
   const [rows, setRows] = useState<Row[]>([newRow(1)])
   const [result, setResult] = useState<{ successful: number; failed: number } | null>(null)
   const [showPreview, setShowPreview] = useState(true)
+  const date = useActionDate('bulk-stock-modal-date', open)
   const { complete, mixedWarehouses, duplicateVariants, missingStock, updates } = prepareBulkStockUpdates(rows, summary)
 
   const variants = variantsData?.results ?? []
@@ -135,13 +64,16 @@ export function BulkStockModal({ open, onClose }: Props) {
 
   const handleSubmit = async () => {
     if (!updates) return
+    const when = date.read()
+    if (!when) return
     try {
-      const res = await bulkMutation.mutateAsync(updates)
+      const res = await bulkMutation.mutateAsync(updates.map(update => ({ ...update, ...when })))
       setResult({ successful: res.summary?.successful ?? 0, failed: res.summary?.failed ?? 0 })
       toast.success(`Updated ${res.summary?.successful ?? 0} stocks`)
       setRows([newRow(1)])
+      date.reset()
     } catch (error) {
-      toast.error(stockAdjustmentError(error))
+      if (!date.fail(error)) toast.error(stockAdjustmentError(error))
     }
   }
 
@@ -272,6 +204,7 @@ export function BulkStockModal({ open, onClose }: Props) {
               )}
             </div>
           )}
+          <WibDateTimeField {...date.field} />
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={handleClose}>Cancel</Button>

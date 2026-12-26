@@ -40,19 +40,25 @@ const refreshSale = (qc: QueryClient, id: string) => Promise.all([
   qc.invalidateQueries({ queryKey: salesOrderKeys.detail(id) }),
 ])
 
+/** `occurred_at` omitted means now. */
+interface SaleActionInput {
+  id: string
+  occurred_at?: string
+}
+
 export const useConfirmSalesOrder = () => {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (id: string) => confirmSalesOrder(id),
-    onSuccess: (_, id) => refreshSale(qc, id),
+    mutationFn: ({ id, occurred_at }: SaleActionInput) => confirmSalesOrder(id, occurred_at),
+    onSuccess: (_, { id }) => refreshSale(qc, id),
   })
 }
 
 export const useCancelSalesOrder = () => {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (id: string) => cancelSalesOrder(id),
-    onSuccess: (_, id) => refreshSale(qc, id),
+    mutationFn: ({ id, occurred_at }: SaleActionInput) => cancelSalesOrder(id, occurred_at),
+    onSuccess: (_, { id }) => refreshSale(qc, id),
   })
 }
 

@@ -7,3 +7,14 @@ export function wibLocalTime(instant: string): string {
 export function wibInstant(value: string): string {
   return `${value}+07:00`
 }
+
+/** WIB text to the minute, as a datetime-local field holds it. */
+export function wibFieldValue(instant = new Date().toISOString()): string {
+  return wibLocalTime(instant).slice(0, 16)
+}
+
+/** Field text read as WIB and turned into an instant; undefined when it is not a date. */
+export function wibToIso(value: string): string | undefined {
+  const time = Date.parse(wibInstant(value))
+  return Number.isNaN(time) ? undefined : new Date(time).toISOString()
+}
