@@ -244,7 +244,7 @@ export function useProductEdit(): UseProductEditResult {
     let newProductSku: string | undefined
     try {
       if (isEditing) {
-        await updateMutation.mutateAsync({ id: productId, data: buildUpdatePayload(values, brand, product?.specifications as Record<string, string> | undefined, dim1Key, dim2Key, dim1Options, dim2Options) })
+        await updateMutation.mutateAsync({ id: productId, data: buildUpdatePayload(values, brand, product?.specifications as Record<string, string> | undefined, dim1Key, dim2Key, dim1Options, dim2Options, !!product?.mirror_of) })
       } else {
         const created = await createMutation.mutateAsync(buildCreatePayload(values, brand, dim1Key, dim2Key, dim1Options, dim2Options))
         productId = created.id

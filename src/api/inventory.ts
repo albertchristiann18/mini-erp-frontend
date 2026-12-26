@@ -39,6 +39,12 @@ export const createProduct = (data: unknown): Promise<CreatedProduct> =>
 export const updateProduct = (id: string, data: unknown): Promise<unknown> =>
   http.patch(`/product/${id}/`, data)
 
+export const createMirror = (productId: string, businessEntity: string): Promise<unknown> =>
+  http.post(`/product/${productId}/mirrors/`, { business_entity: businessEntity })
+
+export const setMirrorActive = (mirrorId: string, isActive: boolean): Promise<unknown> =>
+  http.patch(`/product/${mirrorId}/mirror/`, { is_active: isActive })
+
 export const getProductVariants = (params?: Record<string, string | number>): Promise<PaginatedResponse<ProductVariant>> =>
   http.get<PaginatedResponse<ProductVariant>>('/product-variants/', { params })
 

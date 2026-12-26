@@ -4,6 +4,7 @@ import { useWarehouses, useAdjustStock, useSearchVariantStocks, useInventorySumm
 import type { ProductVariantStock, StockAdjustmentType } from '../../types/inventory'
 import { adjustmentDelta, indexStockSummary, prepareBulkStockUpdates, stockAdjustmentError, type StockCostInput } from '../../hooks/inventory/stockHelpers'
 import { StockCostFields } from './Stock/StockCostFields'
+import { MirrorStockNote } from './MirrorStockNote'
 import { ErrorState, Loading } from '../../components/ui/queryPrimitives'
 import { Input } from '../../components/ui/input'
 import { Button } from '../../components/ui/button'
@@ -23,6 +24,7 @@ interface BulkRow {
   qty: string
   type: StockAdjustmentType
   cost: StockCostInput
+  mirror_of: ProductVariantStock['mirror_of']
 }
 
 export default function BulkStockUpdatePage() {
@@ -70,6 +72,7 @@ export default function BulkStockUpdatePage() {
       qty: '',
       type: 'add',
       cost: {},
+      mirror_of: v.mirror_of,
     }])
   }
 
@@ -86,7 +89,7 @@ export default function BulkStockUpdatePage() {
     const current = row.warehouse_id ? variant?.warehouse_stocks[row.warehouse_id] ?? 0 : variant?.total_qty
     return { current, latestCost: variant?.latest_layer_unit_cost }
   }
-  const { mixedWarehouses, duplicateVariants, missingStock, updates } = prepareBulkStockUpdates(rows, summary)
+  const { mixedWarehouses, duplicateVariants, missingStock, updates } = prepareBulkStockUpdates(rows.filter(row => !row.mirror_of), summary)
   const handleSubmit = async () => {
     if (!updates) return
     const when = date.read()
@@ -137,8 +140,9 @@ export default function BulkStockUpdatePage() {
                   <div>
                     <p className="text-sm font-medium">{v.product_name} · {v.name}</p>
                     <p className="text-xs text-muted-foreground font-mono">{v.sku_variant_code}</p>
+                    {v.mirror_of && <MirrorStockNote entityName={v.mirror_of.business_entity_name} className="text-xs" />}
                   </div>
-                  <Button size="sm" variant="outline" onClick={() => addRow(v)}>
+                  <Button size="sm" variant="outline" disabled={!!v.mirror_of} onClick={() => addRow(v)}>
                     + Add
                   </Button>
                 </div>

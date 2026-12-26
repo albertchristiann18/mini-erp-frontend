@@ -133,7 +133,12 @@ export function useStockPage(): UseStockPageResult {
 
   // ── staging ──────────────────────────────────────────────────────────────────
 
+  // A mirror holds no stock, and the server refuses a whole save that includes one.
+  const isMirror = (id: string) => !!data?.results.find(v => v.id === id)?.mirror_of
+  const selectableIds = data?.results.filter(v => !v.mirror_of).map(v => v.id) ?? []
+
   const stageChange = (v: ProductVariantStock, type: AdjustType) => {
+    if (v.mirror_of) return
     setRowTypes(prev => ({ ...prev, [v.id]: type }))
   }
 
@@ -149,7 +154,7 @@ export function useStockPage(): UseStockPageResult {
   // Apply bulk edit from modal — stages changes for all selected variants
   const applyBulkEdit = (type: AdjustType, qty: number) => {
     if (!data) return
-    const variants = data.results.filter(v => selected.has(v.id))
+    const variants = data.results.filter(v => !v.mirror_of && selected.has(v.id))
     setPending(prev => {
       const next = { ...prev }
       variants.forEach(v => {
@@ -164,7 +169,7 @@ export function useStockPage(): UseStockPageResult {
 
   const saveChanges = async (variantIds: string[]) => {
     if (!selectedWarehouse) return
-    const toSave = variantIds.filter(id => rowTypes[id] !== undefined || pending[id])
+    const toSave = variantIds.filter(id => !isMirror(id) && (rowTypes[id] !== undefined || pending[id]))
     if (toSave.length === 0) { toast.error('No staged changes to save'); return }
 
     const updates = toSave.map(id => {
@@ -196,23 +201,23 @@ export function useStockPage(): UseStockPageResult {
 
   // ── selection ─────────────────────────────────────────────────────────────────
 
-  const toggleSelect = (id: string) =>
+  const toggleSelect = (id: string) => {
+    if (isMirror(id)) return
     setSelected(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  }
 
   const clearSelection = () => setSelected(new Set())
 
   const toggleSelectAll = () => {
-    if (!data) return
-    const ids = data.results.map(v => v.id)
-    const allSel = ids.every(id => selected.has(id))
+    const allSel = selectableIds.every(id => selected.has(id))
     setSelected(prev => {
       const n = new Set(prev)
-      if (allSel) ids.forEach(id => n.delete(id)); else ids.forEach(id => n.add(id))
+      if (allSel) selectableIds.forEach(id => n.delete(id)); else selectableIds.forEach(id => n.add(id))
       return n
     })
   }
 
-  const allOnPageSelected = (data?.results.length ?? 0) > 0 && (data?.results.every(v => selected.has(v.id)) ?? false)
+  const allOnPageSelected = selectableIds.length > 0 && selectableIds.every(id => selected.has(id))
   const selectedIds = [...selected]
   const rowTypePendingIds = Object.keys(rowTypes).filter(id => {
     const qty = parseInt(rowInputs[id] ?? '')

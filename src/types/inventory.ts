@@ -35,6 +35,21 @@ export interface DimensionImage {
   photo_url: string | null
 }
 
+export interface MirrorSource {
+  /** The source PRODUCT id. */
+  id: string
+  business_entity: string
+  business_entity_name: string
+}
+
+interface ProductMirror {
+  /** The mirror product's own id. */
+  id: string
+  business_entity: string
+  business_entity_name: string
+  is_active: boolean
+}
+
 export interface Product {
   id: string
   company: string
@@ -42,6 +57,8 @@ export interface Product {
   category_id: string
   category_name: string
   business_entity: string | null
+  mirror_of: MirrorSource | null
+  mirrors: ProductMirror[]
   name: string
   sku_code: string
   description: string
@@ -73,6 +90,8 @@ export interface ProductVariant {
   company: string
   name: string
   sku: string
+  /** Sent on /product-variants/ rows. */
+  mirror_of?: MirrorSource | null
   sku_variant_code: string
   product_supplier_link: string | null
   product_photo_url: string | null
@@ -153,6 +172,7 @@ export interface ProductVariantStock {
   total_available_qty: number
   physical_qty: number
   is_active: boolean
+  mirror_of: MirrorSource | null
   last_unit_price_foreign: string | null
   last_currency: string | null
   last_discounted_unit_price_foreign: string | null

@@ -16,6 +16,8 @@ export interface DaftarVariasiTableProps {
   rows: VariantRow[]
   dimensionImages: DimensionImage[]
   isEditing: boolean
+  /** A mirror cannot add or remove variants. */
+  locked?: boolean
   onRowChange: (globalIdx: number, field: 'sku_variant_code' | 'base_price', value: string | number) => void
   onRemoveRow: (globalIdx: number) => void
   onBulkFillPrice: (price: number) => void
@@ -42,6 +44,7 @@ export function DaftarVariasiTable({
   rows,
   dimensionImages,
   isEditing,
+  locked = false,
   onRowChange,
   onRemoveRow,
   onBulkFillPrice,
@@ -167,7 +170,7 @@ export function DaftarVariasiTable({
                         <Badge variant="secondary" className="text-xs">
                           {row.total_available_qty === 0 ? 'Ada riwayat' : 'Ada stok'}
                         </Badge>
-                      ) : (
+                      ) : !locked && (
                         <button
                           type="button"
                           onClick={() => onRemoveRow(globalIdx)}

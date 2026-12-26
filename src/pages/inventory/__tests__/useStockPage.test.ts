@@ -63,7 +63,7 @@ const mockVariant = {
   product_name: 'Shirt', product_sku: 'SHT', category_name: 'Apparel',
   base_price: 100, total_available_qty: 10, physical_qty: 10, is_active: true,
   product_supplier_link: null, product_photo_url: null,
-  last_unit_price_foreign: null, last_currency: null, last_discounted_unit_price_foreign: null,
+  last_unit_price_foreign: null, last_currency: null, last_discounted_unit_price_foreign: null, mirror_of: null,
 }
 
 const mockVariant2 = {
@@ -71,7 +71,7 @@ const mockVariant2 = {
   product_name: 'Shirt', product_sku: 'SHT', category_name: 'Apparel',
   base_price: 100, total_available_qty: 5, physical_qty: 5, is_active: true,
   product_supplier_link: null, product_photo_url: null,
-  last_unit_price_foreign: null, last_currency: null, last_discounted_unit_price_foreign: null,
+  last_unit_price_foreign: null, last_currency: null, last_discounted_unit_price_foreign: null, mirror_of: null,
 }
 
 const mockStockData = {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useController, useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -8,6 +8,7 @@ import { WibDateTimeField } from '../../components/ui/WibDateTimeField'
 import { useCancelSalesOrder, useConfirmSalesOrder } from '../../hooks/api/useSales'
 import { dateFieldError } from '../../lib/dateFieldError'
 import { serverMessage, type ApiError } from '../../lib/errors'
+import { useFocusAfterFailedSave } from '../../lib/formHelpers'
 import { toast } from '../../lib/toast'
 import { wibFieldValue, wibToIso } from '../../lib/wibTime'
 import type { SalesOrder } from '../../types/sales'
@@ -45,17 +46,15 @@ export function SaleActionDialog({ action, order, onClose }: SaleActionDialogPro
       if (message) context.addIssue({ code: 'custom', message })
     }),
   })
-  const { control, handleSubmit, setError, setFocus, getFieldState, formState: { errors, isSubmitting, submitCount } } =
+  const form =
     useForm<z.infer<typeof schema>>({
       resolver: zodResolver(schema), defaultValues: { date: prefill },
-      // It focuses before the error is rendered; the effect below focuses instead.
+      // It focuses before the error is rendered; useFocusAfterFailedSave focuses instead.
       shouldFocusError: false,
     })
+  const { control, handleSubmit, setError, formState: { errors, isSubmitting } } = form
   const { field: { ref, value, onChange } } = useController({ control, name: 'date' })
-
-  useEffect(() => {
-    if (!isSubmitting && getFieldState('date').invalid) setFocus('date')
-  }, [submitCount, isSubmitting, getFieldState, setFocus])
+  useFocusAfterFailedSave(form, 'date')
 
   async function save({ date }: z.infer<typeof schema>) {
     // Untouched: confirming keeps the sale's exact date; cancelling lets the server use "now".
