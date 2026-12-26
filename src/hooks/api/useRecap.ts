@@ -1,17 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   createFinanceSubcategory, createRecap, getFinanceCashAccounts, getFinanceCutoff,
-  getFinanceOpenings, getFinanceScopeOptions, getFinanceSubcategories, getRecap, saveFinanceOpenings, updateRecap,
+  getFinanceOpenings, getFinanceScopeOptions, getFinanceSubcategories, getIntercompanyBalance, getRecap, saveFinanceOpenings, updateRecap,
 } from '../../api/finance'
 import { useAuth } from '../../contexts/AuthContext'
 import type { ApiError } from '../../lib/errors'
 import {
   financeCashAccountKeys, financeCutoffKeys, financeOpeningKeys, financeScopeKeys,
-  financeSubcategoryKeys, recapKeys,
+  financeSubcategoryKeys, intercompanyBalanceKeys, recapKeys,
 } from '../../lib/financeKeys'
 import type {
   FinanceCashAccount, FinanceCutoff, FinanceOpenings, FinanceOpeningsWrite, FinanceScopeOptions,
-  FinanceSubcategory, RecapFilters, RecapListing, RecapWrite,
+  FinanceSubcategory, IntercompanyBalance, RecapFilters, RecapListing, RecapWrite,
 } from '../../types/finance'
 
 export const useFinanceScopeOptions = () => {
@@ -48,6 +48,16 @@ export const useFinanceCashAccounts = (entity: string | undefined, ready: boolea
     queryKey: financeCashAccountKeys.list({ company, entity }),
     queryFn: () => getFinanceCashAccounts(entity),
     enabled: !!company && ready,
+  })
+}
+
+export const useIntercompanyBalance = (params: Parameters<typeof getIntercompanyBalance>[0], enabled: boolean) => {
+  const company = useAuth().user?.company_id
+  return useQuery<IntercompanyBalance, ApiError>({
+    queryKey: intercompanyBalanceKeys.list({ company, ...params }),
+    queryFn: () => getIntercompanyBalance(params),
+    enabled: !!company && enabled,
+    staleTime: 0,
   })
 }
 
@@ -94,6 +104,8 @@ export const useSaveRecap = () => {
       return updateRecap(id, { amount, occurred_at, label })
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: recapKeys.lists() }),
+    // Stale after a save or a refused pay back; not returned, so the dialog never waits for it.
+    onSettled: () => { void qc.invalidateQueries({ queryKey: intercompanyBalanceKeys.lists() }) },
   })
 }
 

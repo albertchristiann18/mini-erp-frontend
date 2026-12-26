@@ -4,7 +4,7 @@ import type {
   DashboardKPIs, ExpenseSummary,
   FinanceCutoff, FinanceScopeOptions, RecapFilters, RecapListing,
   FinanceCashAccount, FinanceOpenings, FinanceOpeningsWrite, FinanceSubcategory, RecapRow, RecapWrite, PnlReportHeader,
-  PnlIncomeStatement, PnlSalesExpenses, PnlPerformance, FinanceScope, CogsListing, FinancialPosition, FinancePeriodCloseCheck, FinancePeriodCloseWrite, FinancePeriodHistory, FinancePeriodReopenWrite,
+  IntercompanyBalance, PnlIncomeStatement, PnlSalesExpenses, PnlPerformance, FinanceScope, CogsListing, FinancialPosition, FinancePeriodCloseCheck, FinancePeriodCloseWrite, FinancePeriodHistory, FinancePeriodReopenWrite,
 } from '../types/finance'
 import type { PaginatedResponse } from '../types/inventory'
 import type { HeldShopeeOrder, ShopeeIncomeHold, ShopeeUploadResult } from '../types/finance'
@@ -120,6 +120,9 @@ export const saveFinanceOpenings = (data: FinanceOpeningsWrite) => {
     headers: { 'Content-Type': 'multipart/form-data' },
   })
 }
+
+export const getIntercompanyBalance = (params: { from_entity: string; to_entity: string; as_of: string }) =>
+  http.get<IntercompanyBalance>('/finance/intercompany/balance/', { params })
 
 export const createRecap = (payload: RecapWrite) => http.post<RecapRow>('/finance/recap/', payload)
 

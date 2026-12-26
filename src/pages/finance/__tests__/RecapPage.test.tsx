@@ -3,13 +3,13 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { http, HttpResponse } from 'msw'
-import { afterEach, it, expect, vi } from 'vitest'
+import { afterEach, describe, it, expect, vi } from 'vitest'
 import { apiBaseUrl, registerApiServer } from '../../../test/apiHookTestUtils'
 import { server } from '../../../test/mswServer'
 import { authSession } from '../../../test/queryHookFixtures'
 import { financePeriodCloseKeys } from '../../../lib/financeKeys'
 import RecapPage from '../RecapPage'
-import type { RecapListing } from '../../../types/finance'
+import type { FinanceCashAccount, RecapListing } from '../../../types/finance'
 
 const auth = vi.hoisted(() => ({ role: 'viewer' }))
 vi.mock('../../../contexts/AuthContext', () => ({
@@ -70,6 +70,13 @@ it('shows a Fix link while held orders remain and removes it when they are clear
   expect(screen.queryByRole('link', { name: 'Fix' })).toBeNull()
 })
 
+function cashAccountsResponse(request: Request, accounts: FinanceCashAccount[]) {
+  const entity = new URL(request.url).searchParams.get('entity')
+  return HttpResponse.json({
+    next: null, results: accounts.filter(account => !entity || account.business_entity_id === entity),
+  })
+}
+
 function registerReferences(hasOpenings = true) {
   server.use(
     http.get(`${apiBaseUrl}/finance/held-orders/`, () => HttpResponse.json({ count: 0, results: [] })),
@@ -80,18 +87,423 @@ function registerReferences(hasOpenings = true) {
     })),
     http.get(`${apiBaseUrl}/finance/cutoff/`, () =>
       HttpResponse.json({ cutoff_day: 25, cutoff_time: '22:00:00' })),
-    http.get(`${apiBaseUrl}/finance/cash-accounts/`, () => HttpResponse.json({
-      next: null, results: [
-        { id: 'bank-1', name: 'Bank', is_active: true, business_entity_id: 'e1' },
-        { id: 'bank-2', name: 'Wallet', is_active: true, business_entity_id: 'e1' },
-      ],
-    })),
+    http.get(`${apiBaseUrl}/finance/cash-accounts/`, ({ request }) => cashAccountsResponse(request, [
+      { id: 'bank-1', name: 'Bank', is_active: true, business_entity_id: 'e1' },
+      { id: 'bank-2', name: 'Wallet', is_active: true, business_entity_id: 'e1' },
+    ])),
     http.get(`${apiBaseUrl}/finance/subcategories/`, () => HttpResponse.json({
       next: null, results: [{ id: 'rent', name: 'Rent', category: 'OPERATIONAL', is_active: true }],
     })),
     http.get(`${apiBaseUrl}/finance/openings/`, () => HttpResponse.json({ has_openings: hasOpenings })),
   )
 }
+
+describe('transfers between entities', () => {
+  type User = ReturnType<typeof userEvent.setup>
+  type Dialog = ReturnType<typeof within>
+
+  function registerTransfer(results: unknown[] = []) {
+    auth.role = 'finance'
+    registerReferences()
+    const posted: unknown[] = []
+    server.use(
+      http.get(`${apiBaseUrl}/finance/scopes/`, () => HttpResponse.json({
+        brands: [], entities: [{ id: 'e1', name: 'First Entity', brand_id: 'b1' }, { id: 'e2', name: 'Second Entity', brand_id: 'b1' }],
+      })),
+      http.get(`${apiBaseUrl}/finance/cash-accounts/`, ({ request }) => cashAccountsResponse(request, [
+        { id: 'bank-1', name: 'Bank', is_active: true, business_entity_id: 'e1' },
+        { id: 'bank-2', name: 'Wallet', is_active: true, business_entity_id: 'e1' },
+        { id: 'bank-3', name: 'Other Bank', is_active: true, business_entity_id: 'e2' },
+      ])),
+      http.get(`${apiBaseUrl}/finance/recap/`, () => HttpResponse.json({
+        ...emptyListing, scope: 'entity:e1', statuses: [{ entity: 'e1', status: 'OPEN', closed_at: null }], results,
+      })),
+      http.post(`${apiBaseUrl}/finance/recap/`, async ({ request }) => {
+        posted.push(await request.json())
+        return HttpResponse.json(row, { status: 201 })
+      }),
+    )
+    return posted
+  }
+
+  async function openTransfer(user: User) {
+    renderPage('?scope=entity:e1&period=2026-02')
+    await user.click(await screen.findByRole('button', { name: 'Add transaction' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Add transaction' }))
+    await user.selectOptions(dialog.getByLabelText('Cash account'), 'bank-1')
+    await user.selectOptions(dialog.getByLabelText('Category'), 'TRANSFER')
+    await dialog.findByRole('option', { name: /Other Bank/ })
+    return dialog
+  }
+
+  const enterDate = (dialog: Dialog) =>
+    fireEvent.change(dialog.getByLabelText('Date and time (WIB)'), { target: { value: '2026-02-05T08:15' } })
+
+  it('names the owning entity on each account choice', async () => {
+    registerTransfer()
+    const dialog = await openTransfer(userEvent.setup())
+    expect(within(dialog.getByLabelText('Cash account')).getByRole('option', { name: 'Bank · First Entity' })).toBeInTheDocument()
+    const destination = within(dialog.getByLabelText('Destination account'))
+    expect(destination.getByRole('option', { name: 'Wallet · First Entity' })).toBeInTheDocument()
+    expect(destination.getByRole('option', { name: 'Other Bank · Second Entity' })).toBeInTheDocument()
+    expect(destination.queryByRole('option', { name: /^Bank/ })).toBeNull()
+    expect(within(dialog.getByLabelText('Cash account')).queryByRole('option', { name: /Other Bank/ })).toBeNull()
+  })
+
+  it('asks no purpose within one entity and posts none', async () => {
+    const posted = registerTransfer()
+    const user = userEvent.setup()
+    const dialog = await openTransfer(user)
+    await user.selectOptions(dialog.getByLabelText('Destination account'), 'bank-3')
+    await user.selectOptions(dialog.getByLabelText('Purpose'), 'LOAN')
+    await user.selectOptions(dialog.getByLabelText('Destination account'), 'bank-2')
+    expect(dialog.queryByLabelText('Purpose')).toBeNull()
+    enterDate(dialog)
+    await user.type(dialog.getByLabelText('Amount'), '100')
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(posted).toHaveLength(1))
+    expect(posted[0]).not.toHaveProperty('purpose')
+    expect(posted[0]).toMatchObject({ to_account: 'bank-2' })
+  })
+
+  it('puts the purpose between the accounts and the amount and posts it', async () => {
+    const posted = registerTransfer()
+    const user = userEvent.setup()
+    const dialog = await openTransfer(user)
+    await user.selectOptions(dialog.getByLabelText('Destination account'), 'bank-3')
+    const purpose = dialog.getByLabelText('Purpose')
+    expect(dialog.getByLabelText('Destination account').compareDocumentPosition(purpose)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(purpose.compareDocumentPosition(dialog.getByLabelText('Amount'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    await user.selectOptions(purpose, 'LOAN')
+    enterDate(dialog)
+    await user.type(dialog.getByLabelText('Amount'), '100')
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(posted).toEqual([{
+      cash_account: 'bank-1', to_account: 'bank-3', category: 'TRANSFER', purpose: 'LOAN',
+      occurred_at: '2026-02-05T08:15+07:00', label: '', amount: '100',
+    }]))
+  })
+
+  it('focuses the missing purpose even when the amount is also empty', async () => {
+    const posted = registerTransfer()
+    const user = userEvent.setup()
+    const dialog = await openTransfer(user)
+    await user.selectOptions(dialog.getByLabelText('Destination account'), 'bank-3')
+    enterDate(dialog)
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+    const purpose = dialog.getByLabelText('Purpose')
+    await waitFor(() => expect(purpose).toHaveFocus())
+    expect(purpose).toHaveAccessibleDescription('Select a purpose.')
+    expect(dialog.getByLabelText('Amount')).toHaveAccessibleDescription(/Enter a positive amount/)
+    expect(dialog.getAllByText('Select a purpose.')).toHaveLength(1)
+    expect(posted).toHaveLength(0)
+  })
+
+  it('drops the missing-purpose error once the accounts stop differing', async () => {
+    registerTransfer()
+    const user = userEvent.setup()
+    const dialog = await openTransfer(user)
+    await user.selectOptions(dialog.getByLabelText('Destination account'), 'bank-3')
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+    expect(await dialog.findByText('Select a purpose.')).toBeInTheDocument()
+    await user.selectOptions(dialog.getByLabelText('Destination account'), 'bank-2')
+    expect(dialog.queryByText('Select a purpose.')).toBeNull()
+  })
+
+  it('forgets a destination that becomes the source, even after switching back', async () => {
+    const posted = registerTransfer()
+    const user = userEvent.setup()
+    const dialog = await openTransfer(user)
+    enterDate(dialog)
+    await user.type(dialog.getByLabelText('Amount'), '100')
+    await user.selectOptions(dialog.getByLabelText('Destination account'), 'bank-2')
+    await user.selectOptions(dialog.getByLabelText('Cash account'), 'bank-2')
+    await user.selectOptions(dialog.getByLabelText('Cash account'), 'bank-1')
+    expect(dialog.getByLabelText('Destination account')).toHaveValue('')
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+    expect(await dialog.findByText('Select a different destination account.')).toBeInTheDocument()
+    expect(posted).toHaveLength(0)
+  })
+
+  it.each([
+    ['Cash account', '', 'bank-1'],
+    ['Category', 'OPERATIONAL', 'TRANSFER'],
+  ])('clears the purpose after a %s switch', async (field, away, back) => {
+    registerTransfer()
+    const user = userEvent.setup()
+    const dialog = await openTransfer(user)
+    await user.selectOptions(dialog.getByLabelText('Destination account'), 'bank-3')
+    await user.selectOptions(dialog.getByLabelText('Purpose'), 'LOAN')
+    await user.selectOptions(dialog.getByLabelText(field), away)
+    expect(dialog.queryByLabelText('Purpose')).toBeNull()
+    await user.selectOptions(dialog.getByLabelText(field), back)
+    if (field === 'Category') await user.selectOptions(dialog.getByLabelText('Destination account'), 'bank-3')
+    expect(dialog.getByLabelText('Purpose')).toHaveValue('')
+  })
+
+  const balanceUrl = `${apiBaseUrl}/finance/intercompany/balance/`
+
+  async function chooseCrossEntity(user: User, purpose: 'PAY_BACK_STOCK' | 'LOAN' = 'PAY_BACK_STOCK') {
+    const dialog = await openTransfer(user)
+    await user.selectOptions(dialog.getByLabelText('Destination account'), 'bank-3')
+    await user.selectOptions(dialog.getByLabelText('Purpose'), purpose)
+    return dialog
+  }
+
+  it('asks for the amount the sender owes the receiver at the entered WIB time and shows it', async () => {
+    registerTransfer()
+    const requests: URL[] = []
+    let release: () => void = () => {}
+    const gate = new Promise<void>(resolve => { release = resolve })
+    server.use(http.get(balanceUrl, async ({ request }) => {
+      requests.push(new URL(request.url))
+      await gate
+      return HttpResponse.json({ stock_owed: '40000.00', loan_owed: '7.00' })
+    }))
+    const dialog = await chooseCrossEntity(userEvent.setup())
+    expect(dialog.getByText('Choose a date and time to see the amount owed.')).toBeInTheDocument()
+    expect(requests).toHaveLength(0)
+    enterDate(dialog)
+    expect(await dialog.findByRole('status', { name: 'Loading' })).toBeInTheDocument()
+    release()
+    expect((await dialog.findByText(/Amount owed:.*40\.000/)).closest('[aria-live="polite"]')).not.toBeNull()
+    expect(Object.fromEntries(requests[0].searchParams)).toEqual({
+      from_entity: 'e1', to_entity: 'e2', as_of: '2026-02-05T08:15+07:00',
+    })
+  })
+
+  it('says Nothing owed and still lets the backend decide on Save', async () => {
+    const posted = registerTransfer()
+    server.use(http.get(balanceUrl, () => HttpResponse.json({ stock_owed: '0', loan_owed: '0' })))
+    const user = userEvent.setup()
+    const dialog = await chooseCrossEntity(user)
+    enterDate(dialog)
+    expect(await dialog.findByText('Nothing owed')).toBeInTheDocument()
+    await user.type(dialog.getByLabelText('Amount'), '100')
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(posted).toHaveLength(1))
+    expect(posted[0]).toMatchObject({ purpose: 'PAY_BACK_STOCK' })
+  })
+
+  it('offers a retry when the amount owed fails to load, without submitting the form', async () => {
+    const posted = registerTransfer()
+    let fail = true
+    server.use(http.get(balanceUrl, () => fail
+      ? HttpResponse.json({ detail: 'Balance unavailable' }, { status: 503 })
+      : HttpResponse.json({ stock_owed: '40000', loan_owed: '0' })))
+    const user = userEvent.setup()
+    const dialog = await chooseCrossEntity(user)
+    enterDate(dialog)
+    expect(await dialog.findByText('Balance unavailable')).toBeInTheDocument()
+    expect(dialog.getByRole('button', { name: 'Save' })).toBeEnabled()
+    fail = false
+    await user.click(dialog.getByRole('button', { name: 'Retry' }))
+    expect(await dialog.findByText(/Amount owed:.*40\.000/)).toBeInTheDocument()
+    expect(dialog.queryByText('Enter a positive amount with up to two decimal places.')).toBeNull()
+    expect(posted).toHaveLength(0)
+  })
+
+  it('asks for the amount owed again when the date or the receiving entity changes', async () => {
+    registerTransfer()
+    const requests: string[] = []
+    server.use(
+      http.get(`${apiBaseUrl}/finance/cash-accounts/`, ({ request }) => cashAccountsResponse(request, [
+        { id: 'bank-1', name: 'Bank', is_active: true, business_entity_id: 'e1' },
+        { id: 'bank-3', name: 'Other Bank', is_active: true, business_entity_id: 'e2' },
+        { id: 'bank-4', name: 'Third Bank', is_active: true, business_entity_id: 'e3' },
+      ])),
+      http.get(balanceUrl, ({ request }) => {
+        const params = new URL(request.url).searchParams
+        requests.push(`${params.get('to_entity')} ${params.get('as_of')}`)
+        return HttpResponse.json({ stock_owed: '40000', loan_owed: '0' })
+      }),
+    )
+    const user = userEvent.setup()
+    const dialog = await chooseCrossEntity(user)
+    enterDate(dialog)
+    await waitFor(() => expect(requests).toEqual(['e2 2026-02-05T08:15+07:00']))
+    fireEvent.change(dialog.getByLabelText('Date and time (WIB)'), { target: { value: '2026-02-06T09:00' } })
+    await waitFor(() => expect(requests.at(-1)).toBe('e2 2026-02-06T09:00+07:00'))
+    await user.selectOptions(dialog.getByLabelText('Destination account'), 'bank-4')
+    await waitFor(() => expect(requests.at(-1)).toBe('e3 2026-02-06T09:00+07:00'))
+  })
+
+  it('never asks for the amount owed on a loan', async () => {
+    const posted = registerTransfer()
+    let lookups = 0
+    server.use(http.get(balanceUrl, () => {
+      lookups += 1
+      return HttpResponse.json({ stock_owed: '40000', loan_owed: '0' })
+    }))
+    const dialog = await saveLoan(userEvent.setup())
+    await waitFor(() => expect(posted).toHaveLength(1))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(dialog.queryByText(/amount owed|nothing owed/i)).toBeNull()
+    expect(lookups).toBe(0)
+  })
+
+  it('retries the destination accounts without submitting the form', async () => {
+    registerTransfer()
+    let fail = true
+    server.use(http.get(`${apiBaseUrl}/finance/cash-accounts/`, ({ request }) =>
+      fail && !new URL(request.url).searchParams.has('entity')
+        ? HttpResponse.json({ detail: 'Accounts unavailable' }, { status: 503 })
+        : cashAccountsResponse(request, [
+          { id: 'bank-1', name: 'Bank', is_active: true, business_entity_id: 'e1' },
+          { id: 'bank-3', name: 'Other Bank', is_active: true, business_entity_id: 'e2' },
+        ])))
+    const user = userEvent.setup()
+    renderPage('?scope=entity:e1&period=2026-02')
+    await user.click(await screen.findByRole('button', { name: 'Add transaction' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Add transaction' }))
+    await user.selectOptions(dialog.getByLabelText('Category'), 'TRANSFER')
+    expect(await dialog.findByText('Accounts unavailable')).toBeInTheDocument()
+    fail = false
+    await user.click(dialog.getByRole('button', { name: 'Retry' }))
+    expect(await dialog.findByRole('option', { name: 'Other Bank · Second Entity' })).toBeInTheDocument()
+    expect(dialog.queryByText('Select a cash account.')).toBeNull()
+  })
+
+  const refusal = (status: number, body: Record<string, string>) =>
+    server.use(http.post(`${apiBaseUrl}/finance/recap/`, () => HttpResponse.json(body, { status })))
+
+  async function saveLoan(user: User) {
+    const dialog = await chooseCrossEntity(user, 'LOAN')
+    enterDate(dialog)
+    await user.type(dialog.getByLabelText('Amount'), '500')
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+    return dialog
+  }
+
+  const generic = 'This is more than the stock amount owed.'
+
+  async function refusePayBack(user: User) {
+    server.use(http.get(balanceUrl, () => HttpResponse.json({ stock_owed: '60000', loan_owed: '0' })))
+    refusal(400, { code: 'exceeds_stock_owed' })
+    const dialog = await chooseCrossEntity(user)
+    enterDate(dialog)
+    await user.type(dialog.getByLabelText('Amount'), '50000')
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(dialog.getByLabelText('Amount')).toHaveFocus())
+    return dialog
+  }
+
+  it.each([
+    ['40000.00', /^Too much: only .*40\.000 of stock debt can be covered, counting later pay backs\.$/],
+    ['0', 'Too much: no stock debt can be covered, counting later pay backs.'],
+    [undefined, generic],
+  ])('explains a refused pay back with owed figure %s on the amount and focuses it', async (owed, message) => {
+    registerTransfer()
+    let lookups = 0
+    server.use(http.get(balanceUrl, () => {
+      lookups += 1
+      return HttpResponse.json({ stock_owed: '60000', loan_owed: '0' })
+    }))
+    refusal(400, { code: 'exceeds_stock_owed', ...(owed === undefined ? {} : { owed }) })
+    const user = userEvent.setup()
+    const dialog = await chooseCrossEntity(user)
+    enterDate(dialog)
+    await user.type(dialog.getByLabelText('Amount'), '50000')
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+    const amount = dialog.getByLabelText('Amount')
+    await waitFor(() => expect(amount).toHaveFocus())
+    expect(amount).toHaveAccessibleDescription(message)
+    expect(dialog.getAllByText(message)).toHaveLength(1)
+    expect(dialog.queryByRole('alert')).toBeNull()
+    // The shown figure is stale after a refusal, so it is asked again.
+    await waitFor(() => expect(lookups).toBe(2))
+  })
+
+  it.each([
+    ['Date and time (WIB)', '2026-02-06T09:00'],
+    ['Cash account', 'bank-2'],
+    ['Destination account', 'bank-2'],
+    ['Purpose', 'LOAN'],
+  ])('drops the refusal once %s changes', async (field, value) => {
+    registerTransfer()
+    const user = userEvent.setup()
+    const dialog = await refusePayBack(user)
+    const input = dialog.getByLabelText(field)
+    if (input instanceof HTMLSelectElement) await user.selectOptions(input, value)
+    else fireEvent.change(input, { target: { value } })
+    await waitFor(() => expect(dialog.queryByText(generic)).toBeNull())
+    expect(dialog.getByLabelText('Amount')).toHaveAttribute('aria-invalid', 'false')
+  })
+
+  it('keeps a format error on the amount when the date changes', async () => {
+    registerTransfer()
+    const user = userEvent.setup()
+    const dialog = await refusePayBack(user)
+    await user.clear(dialog.getByLabelText('Amount'))
+    fireEvent.change(dialog.getByLabelText('Date and time (WIB)'), { target: { value: '2026-02-06T09:00' } })
+    expect(dialog.getByLabelText('Amount')).toHaveAccessibleDescription(/Enter a positive amount/)
+    // Let the lookup for the new date land, or it is counted by the next test.
+    expect(await dialog.findByText(/Amount owed:/)).toBeInTheDocument()
+  })
+
+  it('shows the refusal on the amount when correcting a transfer, with no amount owed or purpose', async () => {
+    const transfer = { ...row, category: 'TRANSFER', label: 'Float', subcategory: null, subcategory_name: null, transfer_pair: 'pair' }
+    registerTransfer([transfer])
+    let patched: unknown
+    let lookups = 0
+    server.use(http.get(balanceUrl, () => {
+      lookups += 1
+      return HttpResponse.json({ stock_owed: '40000', loan_owed: '0' })
+    }))
+    server.use(http.patch(`${apiBaseUrl}/finance/recap/recap-1/`, async ({ request }) => {
+      patched = await request.json()
+      return HttpResponse.json({ code: 'exceeds_stock_owed', owed: '75' }, { status: 400 })
+    }))
+    const user = userEvent.setup()
+    renderPage('?scope=entity:e1&period=2026-02')
+    await user.click(await screen.findByRole('button', { name: 'Edit Float' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Edit transaction' }))
+    expect(dialog.queryByLabelText('Purpose')).toBeNull()
+    expect(dialog.queryByText(/amount owed|nothing owed/i)).toBeNull()
+    await user.click(dialog.getByRole('button', { name: 'Save' }))
+    const amount = dialog.getByLabelText('Amount')
+    await waitFor(() => expect(amount).toHaveFocus())
+    expect(amount).toHaveAccessibleDescription(/only .*75 of stock debt can be covered/)
+    expect(patched).toEqual({ amount: '100.50', occurred_at: row.occurred_at, label: 'Float' })
+    expect(lookups).toBe(0)
+  })
+
+  it.each([
+    ['period_closed', /month is closed for an entity/],
+    ['openings_required', /Opening balances are missing for an entity/],
+    ['something_else', /period is closed or opening balances are missing/],
+  ])('words the 409 %s as a form error', async (code, message) => {
+    registerTransfer()
+    refusal(409, { code })
+    const dialog = await saveLoan(userEvent.setup())
+    expect(await dialog.findByText(message)).toHaveAttribute('role', 'alert')
+    expect(dialog.getAllByRole('alert')).toHaveLength(1)
+  })
+
+  it('shows a server purpose error beside the purpose once and focuses it', async () => {
+    registerTransfer()
+    refusal(400, { purpose: 'Required between two entities' })
+    const dialog = await saveLoan(userEvent.setup())
+    const purpose = dialog.getByLabelText('Purpose')
+    await waitFor(() => expect(purpose).toHaveFocus())
+    expect(purpose).toHaveAccessibleDescription('Required between two entities')
+    expect(dialog.getAllByText('Required between two entities')).toHaveLength(1)
+  })
+
+  it('disables Save while the transfer is saving', async () => {
+    registerTransfer()
+    let release: () => void = () => {}
+    const gate = new Promise<void>(resolve => { release = resolve })
+    server.use(http.post(`${apiBaseUrl}/finance/recap/`, async () => {
+      await gate
+      return HttpResponse.json(row, { status: 201 })
+    }))
+    const dialog = await saveLoan(userEvent.setup())
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled())
+    release()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+})
 
 it('shows and filters recap transactions by entity in company scope', async () => {
   registerReferences()
@@ -674,7 +1086,7 @@ it('records a transfer and restricts corrections to the fields allowed for its l
   await user.type(add.getByLabelText('Label'), 'Float transfer')
   await user.type(add.getByLabelText('Amount'), '100.50')
   await user.click(add.getByRole('button', { name: 'Save' }))
-  expect(await add.findByText('Select another account in this entity.')).toBeInTheDocument()
+  expect(await add.findByText('Select a different destination account.')).toBeInTheDocument()
   expect(created).toBeUndefined()
   await user.selectOptions(add.getByLabelText('Destination account'), 'bank-2')
   await user.click(add.getByRole('button', { name: 'Save' }))
