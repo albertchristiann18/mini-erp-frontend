@@ -202,6 +202,7 @@ export interface PnlPerformance {
 }
 
 export interface FinancialPosition extends PnlReportHeader {
+  stock_available_from: string | null
   assets: FinancialPositionLine[]
   liabilities_equity: FinancialPositionLine[]
   re_statement: FinancialPositionStatement & { entities?: FinancialPositionStatementEntity[]; brands?: (FinancialPositionStatement & { brand: string; entities: FinancialPositionStatementEntity[] })[] }

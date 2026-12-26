@@ -692,3 +692,44 @@ it('records a transfer and restricts corrections to the fields allowed for its l
   await waitFor(() => expect(corrected).toEqual({ amount: '50.25', occurred_at: row.occurred_at, label: 'Float transfer' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 })
+
+async function openCloseDialogWithWarning(warning: object) {
+  auth.role = 'finance'
+  registerReferences()
+  const posted: unknown[] = []
+  server.use(
+    http.get(`${apiBaseUrl}/finance/recap/`, () => HttpResponse.json({
+      ...emptyListing, scope: 'entity:e1', statuses: [{ entity: 'e1', status: 'OPEN', closed_at: null }],
+    })),
+    http.get(`${apiBaseUrl}/finance/periods/close-check/`, () => HttpResponse.json({
+      blockers: [], warnings: [warning], empty: false,
+      accounts: [{ id: 'bank-1', closing: '0.00', prefill: null, prefill_source: null }],
+    })),
+    http.post(`${apiBaseUrl}/finance/periods/close/`, async ({ request }) => {
+      posted.push(await request.json())
+      return HttpResponse.json({ scope: 'entity:e1', period: emptyListing.period, statuses: [], warnings: [] })
+    }),
+  )
+  renderPage('?scope=entity:e1&period=2026-02')
+  await userEvent.click(await screen.findByRole('button', { name: 'Close' }))
+  return { dialog: within(await screen.findByRole('dialog', { name: /close/i })), posted }
+}
+
+const saleWarning = {
+  order: 'order-uuid-1', order_number: 'SO-0042', confirmed_at: '2026-02-05T18:15:00Z', products: ['Blue Mug', 'Red Cap'],
+}
+
+it('warns about stock received after a sale in plain words without blocking the close', async () => {
+  const { dialog, posted } = await openCloseDialogWithWarning({ code: 'stock_received_after_sale', ...saleWarning })
+  const warning = await dialog.findByText('Warning: order SO-0042, confirmed 6 Feb 2026, 01:15 WIB, used stock received after the sale date: Blue Mug, Red Cap.')
+  expect(warning.closest('[role="dialog"]')).not.toHaveTextContent(/stock_received|stock received after sale|order-uuid-1|2026-02-05T18/)
+  await userEvent.type(dialog.getByLabelText(/statement balance.*bank/i), '0')
+  await userEvent.click(dialog.getByRole('button', { name: 'Close period' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(posted).toEqual([{ entity: 'e1', period: '2026-02', confirm_empty: false, statement_balances: [{ account: 'bank-1', amount: '0' }] }])
+})
+
+it('keeps the generic rendering for a stale receivable warning', async () => {
+  const { dialog } = await openCloseDialogWithWarning({ code: 'stale_receivable', ...saleWarning })
+  expect(await dialog.findByText(/Warning: stale receivable/)).toHaveTextContent('Warning: stale receivable — Order ID: order-uuid-1 · Order number: SO-0042 · Confirmed at: 2026-02-05T18:15:00Z · Products: Blue Mug, Red Cap')
+})

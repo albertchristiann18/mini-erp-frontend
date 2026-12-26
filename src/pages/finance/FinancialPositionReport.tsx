@@ -7,7 +7,7 @@ function amount(value: `${number}` | null) {
   return value === null ? 'Unavailable' : formatIDR(value)
 }
 
-function Lines({ title, lines, scopes }: { title: string; lines: FinancialPositionLine[]; scopes?: FinanceScopeOptions }) {
+function Lines({ title, lines, scopes, availableFrom }: { title: string; lines: FinancialPositionLine[]; scopes?: FinanceScopeOptions; availableFrom?: string | null }) {
   const [expanded, setExpanded] = useState<string[]>([])
   const toggle = (key: string) => setExpanded(current => current.includes(key) ? current.filter(item => item !== key) : [...current, key])
   const entities = (rows: NonNullable<FinancialPositionLine['entities']>, indent: string) => rows.map(row => (
@@ -24,7 +24,8 @@ function Lines({ title, lines, scopes }: { title: string; lines: FinancialPositi
           <Fragment key={line.key}>
             <TableRow className={cn(['total', 'difference', 'closing'].includes(line.key) && 'border-t font-semibold')}>
               <th scope="row" className="py-1 text-left">{line.entities?.length ? <button type="button" aria-expanded={expanded.includes(line.key)} onClick={() => toggle(line.key)}><span aria-hidden="true">{expanded.includes(line.key) ? '▾ ' : '▸ '}</span>{line.label}</button> : line.label}</th>
-              <TableCell className="px-0 py-1 text-right tabular-nums">{amount(line.amount)}</TableCell>
+              {/* Main lines only: the date is the latest across entities, so it may be false for one brand or entity. */}
+              <TableCell className="px-0 py-1 text-right tabular-nums">{line.amount === null && availableFrom ? `Not available before ${formatDate(availableFrom)}` : amount(line.amount)}</TableCell>
             </TableRow>
             {expanded.includes(line.key) && line.brands?.map(brand => (
               <Fragment key={brand.brand}>
@@ -76,8 +77,8 @@ export function FinancialPositionReport({ data, scopes }: { data: FinancialPosit
       {data.assets.length === 0 && data.liabilities_equity.length === 0 && <p>No balance sheet data.</p>}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
         <div className="grid gap-6 rounded-md border p-4 md:grid-cols-2">
-          <Lines title="Assets" lines={data.assets} scopes={scopes} />
-          <Lines title="Liabilities & Equity" lines={data.liabilities_equity} scopes={scopes} />
+          <Lines title="Assets" lines={data.assets} scopes={scopes} availableFrom={data.stock_available_from} />
+          <Lines title="Liabilities & Equity" lines={data.liabilities_equity} scopes={scopes} availableFrom={data.stock_available_from} />
         </div>
         <aside className="h-fit rounded-md border p-4">
           <Lines title="Retained Earnings Statement" scopes={scopes} lines={([
