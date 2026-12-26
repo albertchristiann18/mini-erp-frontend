@@ -1,9 +1,11 @@
 import { useState } from 'react'
+import type { MirrorSource } from '../../../types/inventory'
+import { MirrorStockNote } from '../MirrorStockNote'
 
 interface VariantComboboxProps {
   value: string
   onChange: (id: string) => void
-  variants: Array<{ id: string; product_name: string; name: string; sku_variant_code: string }>
+  variants: Array<{ id: string; product_name: string; name: string; sku_variant_code: string; mirror_of?: MirrorSource | null }>
 }
 
 export function VariantCombobox({ value, onChange, variants }: VariantComboboxProps) {
@@ -30,8 +32,9 @@ export function VariantCombobox({ value, onChange, variants }: VariantComboboxPr
         onKeyDown={e => {
           if (e.key === 'Enter') {
             e.preventDefault()
-            if (filtered.length > 0) {
-              onChange(filtered[0].id)
+            const first = filtered.find(v => !v.mirror_of)
+            if (first) {
+              onChange(first.id)
               setOpen(false)
               setQuery('')
             }
@@ -55,17 +58,19 @@ export function VariantCombobox({ value, onChange, variants }: VariantComboboxPr
               <button
                 key={v.id}
                 type="button"
+                disabled={!!v.mirror_of}
                 onMouseDown={() => {
                   onChange(v.id)
                   setOpen(false)
                   setQuery('')
                 }}
-                className={`flex w-full flex-col px-3 py-2 text-left text-sm hover:bg-accent hover:text-accent-foreground ${
+                className={`flex w-full flex-col px-3 py-2 text-left text-sm enabled:hover:bg-accent enabled:hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-50 ${
                   v.id === value ? 'bg-accent/50' : ''
                 }`}
               >
                 <span className="font-medium">{v.product_name} · {v.name}</span>
                 <span className="text-xs text-muted-foreground font-mono">{v.sku_variant_code}</span>
+                {v.mirror_of && <MirrorStockNote entityName={v.mirror_of.business_entity_name} className="text-xs" />}
               </button>
             ))
           )}

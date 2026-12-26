@@ -42,6 +42,7 @@ const mockVariant: ProductVariantStock = {
   total_available_qty: 50,
   physical_qty: 50,
   is_active: true,
+  mirror_of: null,
   last_unit_price_foreign: '15.50',
   last_currency: 'CNY',
   last_discounted_unit_price_foreign: null,

@@ -39,9 +39,11 @@ export function BulkStockModal({ open, onClose }: Props) {
   const [result, setResult] = useState<{ successful: number; failed: number } | null>(null)
   const [showPreview, setShowPreview] = useState(true)
   const date = useActionDate('bulk-stock-modal-date', open)
-  const { complete, mixedWarehouses, duplicateVariants, missingStock, updates } = prepareBulkStockUpdates(rows, summary)
-
   const variants = variantsData?.results ?? []
+  const mirrorIds = new Set(variants.filter(v => v.mirror_of).map(v => v.id))
+  const { complete, mixedWarehouses, duplicateVariants, missingStock, updates } =
+    prepareBulkStockUpdates(rows.filter(row => !mirrorIds.has(row.variant_id)), summary)
+
   const warehouses = warehousesData?.results ?? []
 
   const handleClose = () => {
