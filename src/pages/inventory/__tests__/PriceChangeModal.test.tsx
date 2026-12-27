@@ -22,6 +22,8 @@ const mockProduct = {
   category_id: 'cat1',
   category_name: 'Category 1',
   business_entity: null,
+  mirror_of: null,
+  mirrors: [],
   sku_code: 'TP-001',
   description: 'Test description',
   total_qty: 100,

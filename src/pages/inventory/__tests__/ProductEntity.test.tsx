@@ -21,6 +21,7 @@ function serve(businessEntity: string | null, rejection?: { status: number; body
   let product = {
     id: 'p1', name: 'Old name', category_id: 'cat-1', category_name: 'Bags', sku_code: 'BAG',
     description: 'A sturdy bag that carries everything.', is_active: true, business_entity: businessEntity,
+    mirror_of: null, mirrors: [],
     variants: [], photos: [],
   }
   const patches: unknown[] = []

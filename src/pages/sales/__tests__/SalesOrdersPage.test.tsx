@@ -295,7 +295,7 @@ function setupOrderForm(create: ReturnType<typeof useCreateSalesOrder>['mutateAs
     id: 'v1', name: 'Blue Shirt', sku_variant_code: 'SHIRT-B', product: 'p1', product_name: 'Shirt', product_sku: 'SHIRT',
     category_name: 'Clothing', product_supplier_link: null, product_photo_url: null, base_price: 75000,
     total_available_qty: 2, physical_qty: 2, is_active: true, last_unit_price_foreign: null, last_currency: null,
-    last_discounted_unit_price_foreign: null,
+    last_discounted_unit_price_foreign: null, mirror_of: null,
   }
   vi.mocked(useVariantSearch).mockImplementation(({ search }) => {
     const results = search === 'SHIRT-B' ? [shirt] : []

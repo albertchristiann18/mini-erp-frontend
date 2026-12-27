@@ -1,9 +1,9 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { getProducts, createProduct, updateProduct, bulkCreateProducts } from '../../../api/inventory'
+import { getProducts, createProduct, updateProduct, bulkCreateProducts, createMirror, setMirrorActive } from '../../../api/inventory'
 import type { BulkCreateResult } from '../../../api/inventory'
 import { http } from '../../../lib/http'
 import type { Product } from '../../../types/inventory'
-import { productKeys, variantSearchKeys } from '../../../lib/inventoryKeys'
+import { productKeys, productVariantKeys, productVariantStockKeys, variantSearchKeys } from '../../../lib/inventoryKeys'
 
 // ─── Products ─────────────────────────────────────────────────────────────────
 
@@ -43,6 +43,24 @@ export const useProduct = (id: string) =>
     queryFn: () => http.get<Product>(`/product/${id}/`),
     enabled: !!id,
   })
+
+// ─── Mirrors ──────────────────────────────────────────────────────────────────
+
+// A change to one mirror also changes what its source's page lists.
+const useMirrorMutation = <TVariables>(mutationFn: (variables: TVariables) => Promise<unknown>) => {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn,
+    onSuccess: () => Promise.all([productKeys, productVariantKeys, productVariantStockKeys, variantSearchKeys]
+      .map(keys => qc.invalidateQueries({ queryKey: keys.all() }))),
+  })
+}
+
+export const useCreateMirror = (productId: string) =>
+  useMirrorMutation((businessEntity: string) => createMirror(productId, businessEntity))
+
+export const useSetMirrorActive = () =>
+  useMirrorMutation(({ id, is_active }: { id: string; is_active: boolean }) => setMirrorActive(id, is_active))
 
 // ─── Bulk Ops ─────────────────────────────────────────────────────────────────
 

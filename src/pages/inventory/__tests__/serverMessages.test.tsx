@@ -128,7 +128,7 @@ it('says why a photo was not deleted', async () => {
 })
 
 const product = {
-  id: 'p1', business_entity: null, category_id: 'k1', name: 'Shirt', sku_code: 'TST', description: 'A description that is long enough.',
+  id: 'p1', business_entity: null, mirror_of: null, mirrors: [], category_id: 'k1', name: 'Shirt', sku_code: 'TST', description: 'A description that is long enough.',
   is_active: true, weight: 0, length: 0, width: 0, height: 0, photos: [], variants: [], variant_options: {},
   dim1_key: '', dim2_key: '', dim1_options: [], dim2_options: [], dimension_images: [], specifications: {},
 }

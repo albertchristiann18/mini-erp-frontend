@@ -7,6 +7,7 @@ import { DaftarVariasiTable } from './DaftarVariasi'
 import { useProductEdit } from '../../hooks/inventory/useProductEdit'
 import { BasicInfoSection, SuppliersSection } from './ProductEdit'
 import { ProductEntitySection } from './ProductEntitySection'
+import { MirrorStockNote } from './MirrorStockNote'
 import { toast } from '../../lib/toast'
 import { Loading, ErrorState } from '../../components/ui/queryPrimitives'
 
@@ -78,6 +79,8 @@ export default function ProductEditPage() {
     return <ErrorState error={productError} onRetry={refetchProduct} />
   }
 
+  const mirrorOf = product?.mirror_of
+
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-3 mb-6">
@@ -113,28 +116,38 @@ export default function ProductEditPage() {
           productId={isEditing ? (id ?? null) : null}
         />
 
+        {mirrorOf && <MirrorStockNote entityName={mirrorOf.business_entity_name} />}
+
         {/* Variasi Section */}
         <div className="rounded-lg border bg-card p-6">
           <h2 className="text-lg font-semibold mb-6">Variasi Produk</h2>
-          <VariasiSetupSection
-            dim1Key={dim1Key}
-            dim1Options={dim1Options}
-            dim2Key={dim2Key}
-            dim2Options={dim2Options}
-            showDim1={showDim1}
-            showDim2={showDim2}
-            hasDim1Stock={rows.some(r => !r.removed && !!dim1Key && !!r.variantValues[dim1Key] && r.hasStock)}
-            hasDim2Stock={rows.some(r => !r.removed && !!dim2Key && !!r.variantValues[dim2Key] && r.hasStock)}
-            onDim1KeyChange={setDim1Key}
-            onDim1OptionsChange={handleDim1OptionsChange}
-            onDim2KeyChange={setDim2Key}
-            onDim2OptionsChange={handleDim2OptionsChange}
-            onAddVariasi={handleAddVariasi}
-            onRemoveDim1={handleRemoveDim1}
-            onRemoveDim2={handleRemoveDim2}
-            onSwapConfirmed={handleSwapConfirmed}
-            onToastError={toast.error}
-          />
+          {mirrorOf ? (
+            <div className="space-y-1 text-sm text-muted-foreground">
+              {dim1Key && <p>{dim1Key}: {dim1Options.join(', ')}</p>}
+              {dim2Key && <p>{dim2Key}: {dim2Options.join(', ')}</p>}
+              {!dim1Key && <p>No variations</p>}
+            </div>
+          ) : (
+            <VariasiSetupSection
+              dim1Key={dim1Key}
+              dim1Options={dim1Options}
+              dim2Key={dim2Key}
+              dim2Options={dim2Options}
+              showDim1={showDim1}
+              showDim2={showDim2}
+              hasDim1Stock={rows.some(r => !r.removed && !!dim1Key && !!r.variantValues[dim1Key] && r.hasStock)}
+              hasDim2Stock={rows.some(r => !r.removed && !!dim2Key && !!r.variantValues[dim2Key] && r.hasStock)}
+              onDim1KeyChange={setDim1Key}
+              onDim1OptionsChange={handleDim1OptionsChange}
+              onDim2KeyChange={setDim2Key}
+              onDim2OptionsChange={handleDim2OptionsChange}
+              onAddVariasi={handleAddVariasi}
+              onRemoveDim1={handleRemoveDim1}
+              onRemoveDim2={handleRemoveDim2}
+              onSwapConfirmed={handleSwapConfirmed}
+              onToastError={toast.error}
+            />
+          )}
         </div>
 
         {/* Daftar Variasi */}
@@ -152,6 +165,7 @@ export default function ProductEditPage() {
             rows={rows}
             dimensionImages={dimensionImages}
             isEditing={isEditing}
+            locked={!!mirrorOf}
             onRowChange={handleRowChange}
             onRemoveRow={handleRemoveRow}
             onBulkFillPrice={handleBulkFillPrice}
@@ -179,7 +193,7 @@ export default function ProductEditPage() {
           />
         )}
 
-        {isEditing && product && <ProductEntitySection productId={product.id} entityId={product.business_entity} />}
+        {isEditing && product && <ProductEntitySection productId={product.id} entityId={product.business_entity} locked={!!mirrorOf} />}
 
         <div className="flex justify-end gap-3">
           <Button

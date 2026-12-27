@@ -21,6 +21,8 @@ vi.mock('../../../hooks/api/inventory', () => ({
   useProductSuppliers: (...args: unknown[]) => mockUseProductSuppliers(...args),
   useUpdateProductSupplier: (...args: unknown[]) => mockUseUpdateProductSupplier(...args),
   useUpdateProduct: () => ({ mutate: vi.fn(), isPending: false }),
+  useCreateMirror: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useSetMirrorActive: () => ({ mutate: vi.fn(), isPending: false }),
 }))
 
 // The entity selector has its own tests in ProductEntity.test.tsx.
@@ -45,6 +47,8 @@ vi.mock('react-router-dom', async () => {
 
 const baseProduct = {
   business_entity: null,
+  mirror_of: null,
+  mirrors: [],
   id: 'p1',
   company: 'c1',
   name: 'Test Product',

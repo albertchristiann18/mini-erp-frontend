@@ -12,9 +12,11 @@ const NONE = 'none'
 interface ProductEntitySectionProps {
   productId: string
   entityId: string | null
+  /** A mirror's entity cannot change. */
+  locked: boolean
 }
 
-export function ProductEntitySection({ productId, entityId }: ProductEntitySectionProps) {
+export function ProductEntitySection({ productId, entityId, locked }: ProductEntitySectionProps) {
   const isStaff = useAuth().user?.is_staff
   const scopes = useFinanceScopeOptions()
   const update = useUpdateProduct()
@@ -42,7 +44,7 @@ export function ProductEntitySection({ productId, entityId }: ProductEntitySecti
         </div>
       )
     }
-    if (!isStaff) return <p className="text-sm">{entityId ? entities.find(e => e.id === entityId)?.name ?? entityId : 'No entity'}</p>
+    if (!isStaff || locked) return <p className="text-sm">{entityId ? entities.find(e => e.id === entityId)?.name ?? entityId : 'No entity'}</p>
     if (entities.length === 0) return <p className="text-sm text-muted-foreground">No business entities yet. Set up a business entity first.</p>
     return (
       <Select value={entityId ?? NONE} onValueChange={save} disabled={update.isPending}>

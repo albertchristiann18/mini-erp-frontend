@@ -50,3 +50,19 @@ export function useResetOnOpen<TFieldValues extends FieldValues>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 }
+
+/**
+ * Focuses `name` once a save ends with an error on it: a control disabled while saving cannot
+ * take focus. Use with `shouldFocusError: false`.
+ */
+export function useFocusAfterFailedSave<TFieldValues extends FieldValues>(
+  form: Pick<UseFormReturn<TFieldValues>, 'formState' | 'getFieldState' | 'setFocus'>,
+  name: Path<TFieldValues>,
+): void {
+  const { getFieldState, setFocus } = form
+  const { isSubmitting, submitCount } = form.formState
+
+  useEffect(() => {
+    if (!isSubmitting && getFieldState(name).invalid) setFocus(name)
+  }, [submitCount, isSubmitting, name, getFieldState, setFocus])
+}

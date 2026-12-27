@@ -12,8 +12,10 @@ import {
   VariantDetailTable,
   MarketplaceIntegration,
   SuppliersSection,
+  MirrorList,
 } from './ProductDetail'
 import { ProductEntitySection } from './ProductEntitySection'
+import { MirrorStockNote } from './MirrorStockNote'
 
 export default function ProductDetailPage() {
   const vm = useProductDetail()
@@ -46,6 +48,10 @@ export default function ProductDetailPage() {
         photos={vm.photos}
       />
 
+      {vm.product.mirror_of
+        ? <MirrorStockNote entityName={vm.product.mirror_of.business_entity_name} />
+        : <MirrorList mirrors={vm.product.mirrors} isStaff={isStaff} />}
+
       <VariantDetailTable
         activeVariants={vm.activeVariants}
         dims={vm.dims}
@@ -74,7 +80,7 @@ export default function ProductDetailPage() {
         updateSupplierLinkIsPending={vm.updateSupplierLinkMutation.isPending}
       />
 
-      <ProductEntitySection productId={vm.id} entityId={vm.product.business_entity} />
+      <ProductEntitySection productId={vm.id} entityId={vm.product.business_entity} locked={!!vm.product.mirror_of} />
     </div>
   )
 }

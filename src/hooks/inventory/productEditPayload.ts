@@ -18,6 +18,7 @@ export function hasDimStructureChanged(
   dim1Key: string, dim2Key: string,
   dim1Options: string[], dim2Options: string[],
 ): boolean {
+  if (product.mirror_of) return false
   return (
     (product.dim1_key ?? '') !== dim1Key ||
     (product.dim2_key ?? '') !== dim2Key ||
@@ -34,13 +35,15 @@ export function buildUpdatePayload(
   specifications: Record<string, string> | undefined,
   dim1Key: string, dim2Key: string,
   dim1Options: string[], dim2Options: string[],
+  isMirror: boolean,
 ): Record<string, unknown> {
   return {
     name: values.name, description: values.description, category: values.category,
     is_active: values.is_active, weight: values.weight ?? 0, length: values.length ?? 0,
     width: values.width ?? 0, height: values.height ?? 0,
     specifications: { ...(specifications ?? {}), Merek: brand },
-    dim1_key: dim1Key, dim2_key: dim2Key, dim1_options: dim1Options, dim2_options: dim2Options,
+    // A mirror's sizes follow its source; the server refuses them, even values inferred for an old product.
+    ...(isMirror ? {} : { dim1_key: dim1Key, dim2_key: dim2Key, dim1_options: dim1Options, dim2_options: dim2Options }),
   }
 }
 

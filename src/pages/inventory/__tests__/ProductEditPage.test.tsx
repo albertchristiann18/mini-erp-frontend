@@ -57,6 +57,8 @@ import { initializeRows } from '../../../hooks/inventory/productEditHelpers'
 
 const baseProduct = {
   business_entity: null,
+  mirror_of: null,
+  mirrors: [],
   id: '123',
   company: 'c1',
   category: 'cat1',
