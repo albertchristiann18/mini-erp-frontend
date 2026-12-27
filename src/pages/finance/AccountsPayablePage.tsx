@@ -8,7 +8,7 @@ import { Pagination } from '../../components/Pagination'
 import { RecordPaymentModal } from './RecordPaymentModal'
 import { Loading, ErrorState, Empty } from '../../components/ui/queryPrimitives'
 import { formatIDR, formatDate } from '../../lib/utils'
-import type { APStatus } from '../../types/finance'
+import type { AccountsPayable, APStatus } from '../../types/finance'
 import type { BadgeProps } from '../../components/ui/badge'
 import type { ApiError } from '../../lib/errors'
 
@@ -21,8 +21,8 @@ const statusVariant: Record<APStatus, BadgeProps['variant']> = {
 export default function AccountsPayablePage() {
   const { user } = useAuth()
   const [page, setPage] = useState(1)
-  const [payingId, setPayingId] = useState<string | null>(null)
-  const [payingRemaining, setPayingRemaining] = useState(0)
+  const [paying, setPaying] = useState<AccountsPayable | null>(null)
+  const canPay = user?.role === 'admin' || user?.role === 'finance'
   const { data, isLoading, isError, error, refetch } = useAccountsPayable(page)
   const totalPages = data ? Math.ceil(data.count / 20) : 1
 
@@ -55,11 +55,11 @@ export default function AccountsPayablePage() {
         <TableCell className="text-right">{formatIDR(ap.paid_amount)}</TableCell>
         <TableCell className="text-right font-medium">{formatIDR(ap.remaining_amount)}</TableCell>
         <TableCell className="text-muted-foreground text-xs">{ap.due_date ? formatDate(ap.due_date) : '—'}</TableCell>
-        {user?.is_staff && (
+        {canPay && (
           <TableCell>
             {ap.status !== 'PAID' && (
               <Button size="sm" variant="outline" className="text-xs h-7 px-2"
-                onClick={() => { setPayingId(ap.id); setPayingRemaining(ap.remaining_amount) }}
+                onClick={() => setPaying(ap)}
               >
                 Pay
               </Button>
@@ -83,19 +83,21 @@ export default function AccountsPayablePage() {
               <TableHead className="text-right">Paid</TableHead>
               <TableHead className="text-right">Remaining</TableHead>
               <TableHead>Due Date</TableHead>
-              {user?.is_staff && <TableHead className="w-20" />}
+              {canPay && <TableHead className="w-20" />}
             </TableRow>
           </TableHeader>
           <TableBody>{renderTableBody()}</TableBody>
         </Table>
       </div>
       <Pagination page={page} totalPages={totalPages} onPageChange={setPage} isLoading={isLoading} />
-      {payingId && (
+      {paying && (
         <RecordPaymentModal
-          open={!!payingId}
-          onClose={() => setPayingId(null)}
-          apId={payingId}
-          remainingAmount={payingRemaining}
+          open
+          onClose={() => setPaying(null)}
+          apId={paying.id}
+          remainingAmount={paying.remaining_amount}
+          entityId={paying.buying_entity_id}
+          entityName={paying.buying_entity_name}
         />
       )}
     </div>

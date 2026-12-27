@@ -22,6 +22,8 @@ const mockAPData = {
       id: 'ap1',
       po_number: 'PO-001',
       supplier_name: 'Supplier A',
+      buying_entity_id: 'e1',
+      buying_entity_name: 'Example Entity',
       status: 'UNPAID' as const,
       total_amount: 1000000,
       paid_amount: 0,
@@ -100,5 +102,20 @@ describe('AccountsPayablePage', () => {
     expect(screen.getByRole('alert')).toBeInTheDocument()
     expect(screen.getByText('Failed to load AP')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument()
+  })
+
+  it.each([
+    ['admin', false, 1],
+    ['finance', false, 1],
+    ['accountant', true, 0],
+    [null, true, 0],
+  ])('offers Pay by role %s, not by the staff flag', (role, is_staff, buttons) => {
+    vi.mocked(useAuth).mockReturnValue({ user: { role, is_staff } } as never)
+    vi.mocked(useAccountsPayable).mockReturnValue(
+      ({ data: mockAPData, isLoading: false, isError: false, error: null, refetch: vi.fn() }) as never,
+    )
+    vi.mocked(useRecordPayment).mockReturnValue(mockMutation)
+    renderPage()
+    expect(screen.queryAllByRole('button', { name: 'Pay' })).toHaveLength(buttons)
   })
 })

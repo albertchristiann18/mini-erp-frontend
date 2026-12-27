@@ -8,6 +8,9 @@ import {
   useDeleteExpense, useExpenseCategories, useExpenses, useRecordPayment,
   useSettleReceivable, useUpdateExpense,
 } from '../../../hooks/api/useFinance'
+import { useFinancePeriodCloseCheck } from '../../../hooks/api/useFinancePeriodClose'
+import { useFinancialPosition } from '../../../hooks/api/usePnlReports'
+import { useRecap } from '../../../hooks/api/useRecap'
 import { apiBaseUrl, createQueryWrapper, registerApiServer } from '../../../test/apiHookTestUtils'
 import { server } from '../../../test/mswServer'
 
@@ -32,6 +35,10 @@ function createFinanceWrapper() {
 }
 
 const endDate = '2026-02-28'
+const payment = {
+  amount: 400, payment_method: 'TRANSFER' as const, payment_date: endDate,
+  cash_account_id: 'bank-1', occurred_at: `${endDate}T00:00:00+07:00`, request_id: 'request-1',
+}
 
 describe('finance API hooks', () => {
   it('reloads the current expense filters after recording an expense', async () => {
@@ -92,14 +99,63 @@ describe('finance API hooks', () => {
 
     await act(async () => {
       await expect(result.current.pay.mutateAsync({
-        id: 'payable-1', data: { amount: 400, payment_method: 'TRANSFER', payment_date: endDate },
+        id: 'payable-1', data: payment,
       })).resolves.toEqual({ remaining_amount: 600 })
     })
-    expect(body).toEqual({ amount: 400, payment_method: 'TRANSFER', payment_date: endDate })
+    expect(body).toEqual(payment)
     await waitFor(() => expect(result.current.list.data?.results[0]?.remaining_amount).toBe(600))
     expect(params?.get('company_id')).toBe('company-finance')
     expect(params?.get('page')).toBe('2')
     expect(params?.get('page_size')).toBe('20')
+  })
+
+  it('reloads the accounts payable page when the payment reply is an error', async () => {
+    let remaining = 1000
+    server.use(
+      http.get(`${apiBaseUrl}/accounts-payable/`, () => HttpResponse.json({
+        count: 1, next: null, previous: null,
+        results: [{ id: 'payable-1', remaining_amount: remaining }],
+      })),
+      http.post(`${apiBaseUrl}/accounts-payable/payable-1/record-payment/`, () => {
+        remaining = 600
+        return HttpResponse.json({ detail: 'Server error' }, { status: 500 })
+      }),
+    )
+
+    const { result } = renderHook(() => ({
+      list: useAccountsPayable(), pay: useRecordPayment(),
+    }), { wrapper: createFinanceWrapper() })
+    await waitFor(() => expect(result.current.list.data?.results[0]?.remaining_amount).toBe(1000))
+
+    await act(async () => {
+      await expect(result.current.pay.mutateAsync({
+        id: 'payable-1', data: payment,
+      })).rejects.toMatchObject({ status: 500 })
+    })
+    await waitFor(() => expect(result.current.list.data?.results[0]?.remaining_amount).toBe(600))
+  })
+
+  it('reloads the recap, P&L report and period close after a payment', async () => {
+    const reads = { recap: 0, report: 0, close: 0 }
+    const count = (path: string, key: keyof typeof reads) =>
+      http.get(`${apiBaseUrl}/finance/${path}/`, () => { reads[key] += 1; return HttpResponse.json({}) })
+    server.use(
+      count('recap', 'recap'),
+      count('reports/financial-position', 'report'),
+      count('periods/close-check', 'close'),
+      http.post(`${apiBaseUrl}/accounts-payable/payable-1/record-payment/`, () => HttpResponse.json({})),
+    )
+    const { result } = renderHook(() => {
+      useRecap({ scope: 'entity:e1', period: '2026-02' })
+      useFinancialPosition('entity:e1', '2026-02', true)
+      useFinancePeriodCloseCheck('entity:e1', '2026-02')
+      return useRecordPayment()
+    }, { wrapper: createFinanceWrapper() })
+    await waitFor(() => expect(reads).toEqual({ recap: 1, report: 1, close: 1 }))
+
+    await act(async () => { await result.current.mutateAsync({ id: 'payable-1', data: payment }) })
+
+    await waitFor(() => expect(reads).toEqual({ recap: 2, report: 2, close: 2 }))
   })
 
   it('keeps the receivable pending and exposes the reason an excessive settlement failed', async () => {

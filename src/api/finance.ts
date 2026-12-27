@@ -46,7 +46,10 @@ export const getExpenseSummary = (params: { start_date: string; end_date: string
 export const getAccountsPayable = (params?: Record<string, string | number>): Promise<PaginatedResponse<AccountsPayable>> =>
   http.get<PaginatedResponse<AccountsPayable>>('/accounts-payable/', { params })
 
-export const recordPayment = (id: string, data: { amount: number; payment_method: string; payment_date: string; note?: string }): Promise<unknown> =>
+export const recordPayment = (id: string, data: {
+  amount: number; payment_method: 'TRANSFER' | 'CASH' | 'EWALLET'; payment_date: string; note?: string
+  cash_account_id: string; occurred_at: string; request_id: string
+}): Promise<unknown> =>
   http.post(`/accounts-payable/${id}/record-payment/`, data)
 
 export const getAccountsReceivable = (params?: Record<string, string | number>): Promise<PaginatedResponse<AccountsReceivable>> =>

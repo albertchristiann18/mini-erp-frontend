@@ -32,6 +32,13 @@ vi.mock('../../../hooks/api/useFinance', () => ({
   useSettleReceivable: vi.fn(),
 }))
 
+vi.mock('../../../hooks/api/useRecap', () => ({
+  useFinanceCashAccounts: () => ({
+    data: [{ id: 'bank-1', name: 'Main bank', business_entity_id: 'e1', is_active: true }],
+    isError: false, error: null, refetch: vi.fn(),
+  }),
+}))
+
 vi.mock('../../../lib/toast', () => ({
   toast: {
     success: vi.fn(),
@@ -49,11 +56,16 @@ function wrapper({ children }: { children: React.ReactNode }) {
 
 // ─── RecordPaymentModal ──────────────────────────────────────────────────────
 
+async function chooseAccount() {
+  await userEvent.click(screen.getByRole('combobox', { name: /cash account/i }))
+  await userEvent.click(screen.getByRole('option', { name: 'Main bank' }))
+}
+
 it('dates a new payment with the Jakarta day just after midnight in Jakarta', () => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-12-24T18:00:00Z'))
   vi.mocked(useRecordPayment).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never)
-  render(<RecordPaymentModal open={true} onClose={vi.fn()} apId="ap1" remainingAmount={500000} />, { wrapper })
+  render(<RecordPaymentModal open={true} onClose={vi.fn()} apId="ap1" remainingAmount={500000} entityId="e1" entityName="Example Entity" />, { wrapper })
   vi.useRealTimers()
 
   expect(screen.getByDisplayValue('2026-12-25')).toBeInTheDocument()
@@ -69,13 +81,14 @@ describe('RecordPaymentModal — applyApiErrors wiring', () => {
     vi.mocked(useRecordPayment).mockReturnValue({ mutateAsync, isPending: false } as never)
 
     render(
-      <RecordPaymentModal open={true} onClose={vi.fn()} apId="ap1" remainingAmount={500000} />,
+      <RecordPaymentModal open={true} onClose={vi.fn()} apId="ap1" remainingAmount={500000} entityId="e1" entityName="Example Entity" />,
       { wrapper },
     )
 
     const amountInput = screen.getByPlaceholderText('0')
     await userEvent.clear(amountInput)
     await userEvent.type(amountInput, '100000')
+    await chooseAccount()
 
     await userEvent.click(screen.getByRole('button', { name: /record payment/i }))
 
@@ -92,13 +105,14 @@ describe('RecordPaymentModal — applyApiErrors wiring', () => {
     vi.mocked(useRecordPayment).mockReturnValue({ mutateAsync, isPending: false } as never)
 
     render(
-      <RecordPaymentModal open={true} onClose={vi.fn()} apId="ap1" remainingAmount={500000} />,
+      <RecordPaymentModal open={true} onClose={vi.fn()} apId="ap1" remainingAmount={500000} entityId="e1" entityName="Example Entity" />,
       { wrapper },
     )
 
     const amountInput = screen.getByPlaceholderText('0')
     await userEvent.clear(amountInput)
     await userEvent.type(amountInput, '100000')
+    await chooseAccount()
 
     await userEvent.click(screen.getByRole('button', { name: /record payment/i }))
 

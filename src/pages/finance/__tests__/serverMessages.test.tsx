@@ -20,12 +20,19 @@ beforeEach(() => vi.clearAllMocks())
 const reason = 'The period is closed.'
 
 it.each([{ error: reason }, { detail: reason }])('says why a payment was not recorded: %j', async (body) => {
-  server.use(http.post(`${apiBaseUrl}/accounts-payable/ap1/record-payment/`, () =>
-    HttpResponse.json(body, { status: 400 })))
+  server.use(
+    http.get(`${apiBaseUrl}/finance/cash-accounts/`, () => HttpResponse.json({
+      count: 1, next: null, previous: null,
+      results: [{ id: 'bank-1', name: 'Main bank', business_entity_id: 'e1', is_active: true }],
+    })),
+    http.post(`${apiBaseUrl}/accounts-payable/ap1/record-payment/`, () => HttpResponse.json(body, { status: 400 })),
+  )
   const user = userEvent.setup()
-  render(<RecordPaymentModal open onClose={vi.fn()} apId="ap1" remainingAmount={500000} />,
+  render(<RecordPaymentModal open onClose={vi.fn()} apId="ap1" remainingAmount={500000} entityId="e1" entityName="Example Entity" />,
     { wrapper: createAuthQueryWrapper() })
   await user.type(screen.getByPlaceholderText('0'), '100000')
+  await user.click(await screen.findByRole('combobox', { name: /cash account/i }))
+  await user.click(screen.getByRole('option', { name: 'Main bank' }))
   await user.click(screen.getByRole('button', { name: 'Record Payment' }))
 
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith(reason))
