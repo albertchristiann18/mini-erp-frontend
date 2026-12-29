@@ -328,13 +328,10 @@ export interface RecapWrite {
   purpose?: 'PAY_BACK_STOCK' | 'LOAN'
 }
 export interface IntercompanyBalance { stock_owed: `${number}`; loan_owed: `${number}` }
-export interface ShopeeUploadResult {
-  created: number
-  updated: number
-  held: number
-  mismatches: number
-  warnings?: string[]
-}
+export interface ShopeeUploadResult { created: number; updated: number; held: number; mismatches: number; warnings?: string[]; status?: 'COMPLETE' | 'PARTIAL'; skipped?: SkippedShopeeOrder[] }
+
+export interface SkippedShopeeOrder { order_number: string; reason: string }
+export interface HeldShopeeFixResult { created: number; skipped: SkippedShopeeOrder[]; warnings?: string[] }
 
 export interface HeldShopeeOrder { channel: string; order_number: string; unresolved_skus: string[] }
 export interface ShopeeIncomeHold { id: string; channel: string; order_number: string; hold_details: { type: string; amount?: string }[] }
