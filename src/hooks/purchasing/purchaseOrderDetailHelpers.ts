@@ -120,6 +120,14 @@ export const HEADER_FIELD_LABELS: Record<string, string> = {
   delivery_order_file: 'DO File',
   delivery_order_invoice_file: 'DO Invoice File',
   packing_list_file: 'Packing List',
+  status: 'Status',
+  supplier_id: 'Supplier',
+  order_details: 'Order Items',
+  warehouse_id: 'Warehouse',
+  product_variant_id: 'Variant',
+  actual_shipping_fee: 'Actual Freight',
+  occurred_at: 'Date and time (WIB)',
+  short_receipts: 'Short Receipts',
 }
 
 export function isReceiptIncrease(item: PurchaseOrderDetail, quantity: string | number | undefined): boolean {
