@@ -132,5 +132,7 @@ export const createRecap = (payload: RecapWrite) => http.post<RecapRow>('/financ
 export const updateRecap = (id: string, payload: Partial<RecapWrite>) =>
   http.patch<RecapRow>(`/finance/recap/${id}/`, payload)
 
+export const deleteRecap = (id: string) => http.delete<void>(`/finance/recap/${id}/`)
+
 export const createFinanceSubcategory = (payload: Pick<FinanceSubcategory, 'category' | 'name'>) =>
   http.post<FinanceSubcategory>('/finance/subcategories/', payload)

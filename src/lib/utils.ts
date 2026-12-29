@@ -5,6 +5,8 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
+export const focusOnMount = (node: HTMLElement | null) => node?.focus()
+
 export function formatIDR(amount: number | `${number}`, maximumFractionDigits?: number): string {
   return new Intl.NumberFormat('id-ID', {
     style: 'currency',

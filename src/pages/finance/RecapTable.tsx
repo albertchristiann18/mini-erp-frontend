@@ -13,9 +13,10 @@ interface RecapTableProps {
   accounts: FinanceCashAccount[]
   scopes: FinanceScopeOptions
   onEdit?: (row: RecapRow) => void
+  onDelete?: (row: RecapRow) => void
 }
 
-export function RecapTable({ listing, filters, accounts, scopes, onEdit }: RecapTableProps) {
+export function RecapTable({ listing, filters, accounts, scopes, onEdit, onDelete }: RecapTableProps) {
   const opening = listing.opening
   const hasBalance = opening !== null
   const showEntity = !filters.scope.startsWith('entity:')
@@ -78,7 +79,10 @@ export function RecapTable({ listing, filters, accounts, scopes, onEdit }: Recap
                     {hasBalance && <TableCell className="tabular-nums">{row.balance === undefined ? '—' : formatIDR(row.balance)}</TableCell>}
                     <TableCell>
                       {onEdit && !row.is_system && !closed ? (
-                        <Button variant="ghost" size="sm" aria-label={row.label ? `Edit ${row.label}` : 'Edit transaction'} onClick={() => onEdit(row)}>Edit</Button>
+                        <>
+                          <Button variant="ghost" size="sm" aria-label={row.label ? `Edit ${row.label}` : 'Edit transaction'} onClick={() => onEdit(row)}>Edit</Button>
+                          {onDelete && <Button variant="ghost" size="sm" aria-label={row.label ? `Delete ${row.label}` : 'Delete transaction'} onClick={() => onDelete(row)}>Delete</Button>}
+                        </>
                       ) : <Badge variant="secondary">{row.is_system ? 'System' : closed ? 'Closed' : 'Manual'}</Badge>}
                     </TableCell>
                   </TableRow>

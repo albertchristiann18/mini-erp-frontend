@@ -30,3 +30,8 @@ export const manualDirections: Record<string, readonly ('IN' | 'OUT')[]> = {
   EQUIPMENT: ['OUT'],
   TRANSFER: ['OUT'],
 }
+
+export const conflictMessages: Record<string, string> = {
+  period_closed: 'This month is closed for an entity in this transaction. Refresh the register before retrying.',
+  openings_required: 'Opening balances are missing for an entity in this transaction. Set them up before retrying.',
+}
