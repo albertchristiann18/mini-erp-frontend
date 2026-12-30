@@ -235,10 +235,20 @@ export interface InventorySummaryWarehouse {
   name: string
 }
 
-export interface BusinessEntity {
+export interface Brand {
   id: string
   company_id: string
   name: string
+  is_active: boolean
+  cdate: string
+  udate: string
+}
+
+export interface BusinessEntity {
+  id: string
+  name: string
+  brand_id: string
+  brand_name: string
   is_active: boolean
   cdate: string
   udate: string

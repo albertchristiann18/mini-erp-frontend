@@ -14,7 +14,7 @@ import { useProductEdit } from '../../../hooks/inventory/useProductEdit'
 import { toast } from '../../../lib/toast'
 import { apiBaseUrl, createAuthQueryWrapper, registerApiServer } from '../../../test/apiHookTestUtils'
 import { server } from '../../../test/mswServer'
-import BusinessEntitiesPage from '../BusinessEntitiesPage'
+import BrandsPage from '../BrandsPage'
 import CategoriesPage from '../CategoriesPage'
 import ColorAbbreviationsPage from '../ColorAbbreviationsPage'
 import { PhotoUploadGrid } from '../PhotoUploadGrid'
@@ -29,8 +29,8 @@ const url = (path: string) => `${apiBaseUrl}${path}`
 const page = <T,>(results: T[]) => HttpResponse.json({ count: results.length, results, next: null, previous: null })
 const refuse = (error: string, status = 400) => () => HttpResponse.json({ error }, { status })
 
-function wrap(path = '/', route = '/') {
-  const AuthWrapper = createAuthQueryWrapper()
+function wrap(path = '/', route = '/', role: string | null = null) {
+  const AuthWrapper = createAuthQueryWrapper(role)
   return function Wrapper({ children }: PropsWithChildren) {
     return (
       <AuthWrapper>
@@ -62,16 +62,16 @@ it('shows every linked product when a category delete is refused', async () => {
   expect(screen.getByText('Blue Dress')).toBeInTheDocument()
 })
 
-it('says why a business entity was not saved', async () => {
-  const reason = 'Business entity with this name already exists for this company'
+it('says why a brand was not saved', async () => {
+  const reason = 'Brand with this name already exists for this company'
   server.use(
     http.get(url('/business-entities/'), () => page([])),
     http.post(url('/business-entities/'), refuse(reason)),
   )
   const user = userEvent.setup()
-  show(<BusinessEntitiesPage />)
-  await user.click(screen.getByRole('button', { name: 'New Business Entity' }))
-  await user.type(screen.getByPlaceholderText('Business entity name'), 'Acme')
+  render(<BrandsPage />, { wrapper: wrap('/', '/', 'admin') })
+  await user.click(screen.getByRole('button', { name: 'New Brand' }))
+  await user.type(screen.getByPlaceholderText('Brand name'), 'Acme')
   await user.click(screen.getByRole('button', { name: 'Create' }))
 
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith(reason))

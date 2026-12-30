@@ -56,6 +56,7 @@ const BulkStockUpdatePage = lazy(() => import('./pages/inventory/BulkStockUpdate
 const MarketplaceReconcilePage = lazy(() => import('./pages/marketplace/MarketplaceReconcilePage'))
 const ProductEditPage = lazy(() => import('./pages/inventory/ProductEditPage'))
 const CategoriesPage = lazy(() => import('./pages/inventory/CategoriesPage'))
+const BrandsPage = lazy(() => import('./pages/inventory/BrandsPage'))
 const BusinessEntitiesPage = lazy(() => import('./pages/inventory/BusinessEntitiesPage'))
 const ColorAbbreviationsPage = lazy(() => import('./pages/inventory/ColorAbbreviationsPage'))
 const SuppliersPage = lazy(() => import('./pages/purchasing/SuppliersPage'))
@@ -90,6 +91,7 @@ export default function App() {
                     <Route path="inventory-dashboard" element={<Suspense fallback={<Loading />}><InventoryDashboardPage /></Suspense>} />
                     <Route path="bulk-stock-update" element={<Suspense fallback={<Loading />}><BulkStockUpdatePage /></Suspense>} />
                     <Route path="categories" element={<Suspense fallback={<Loading />}><CategoriesPage /></Suspense>} />
+                    <Route path="brands" element={<Suspense fallback={<Loading />}><BrandsPage /></Suspense>} />
                     <Route path="business-entities" element={<Suspense fallback={<Loading />}><BusinessEntitiesPage /></Suspense>} />
                     <Route path="color-abbreviations" element={<Suspense fallback={<Loading />}><ColorAbbreviationsPage /></Suspense>} />
                   </Route>

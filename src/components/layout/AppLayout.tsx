@@ -5,6 +5,8 @@ import { Topbar } from './Topbar'
 const titleMap: Record<string, string> = {
   '/': 'Dashboard',
   '/inventory/products': 'Products',
+  '/inventory/brands': 'Brands',
+  '/inventory/business-entities': 'Business Entities',
   '/inventory/stock': 'Stock',
   '/inventory/stock-closing': 'Stock Closing Report',
   '/inventory/warehouses': 'Warehouses',

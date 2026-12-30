@@ -8,11 +8,11 @@ import type {
 import { vi } from 'vitest'
 import type { useAuth } from '../contexts/AuthContext'
 
-export function authSession(isStaff: boolean): ReturnType<typeof useAuth> {
+export function authSession(isStaff: boolean, role: string | null = null): ReturnType<typeof useAuth> {
   return {
     user: {
       id: 1, username: 'operator', email: '', is_staff: isStaff,
-      company_id: 'co1', company_name: 'Test Company', role: null,
+      company_id: 'co1', company_name: 'Test Company', role,
     },
     tokens: { access: 'test-access', refresh: 'test-refresh' },
     isLoading: false,

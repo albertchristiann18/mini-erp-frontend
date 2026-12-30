@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { ErrorState, Loading } from '../../components/ui/queryPrimitives'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select'
 import { useAuth } from '../../contexts/AuthContext'
@@ -17,7 +18,8 @@ interface ProductEntitySectionProps {
 }
 
 export function ProductEntitySection({ productId, entityId, locked }: ProductEntitySectionProps) {
-  const isStaff = useAuth().user?.is_staff
+  const { user } = useAuth()
+  const isStaff = user?.is_staff
   const scopes = useFinanceScopeOptions()
   const update = useUpdateProduct()
   const entities = scopes.data?.entities
@@ -44,8 +46,17 @@ export function ProductEntitySection({ productId, entityId, locked }: ProductEnt
         </div>
       )
     }
-    if (!isStaff || locked) return <p className="text-sm">{entityId ? entities.find(e => e.id === entityId)?.name ?? entityId : 'No entity'}</p>
-    if (entities.length === 0) return <p className="text-sm text-muted-foreground">No business entities yet. Set up a business entity first.</p>
+    // An admin who is not staff cannot pick here, but can set up the first entity.
+    const canSetUp = user?.role === 'admin'
+    if (entities.length === 0 && !locked && (isStaff || canSetUp)) {
+      const setUp = 'Set up a business entity first'
+      return (
+        <p className="text-sm text-muted-foreground">
+          No business entities yet. {canSetUp ? <Link to="/inventory/business-entities" className="text-primary underline">{setUp}</Link> : setUp}.
+        </p>
+      )
+    }
+    if (locked || !isStaff) return <p className="text-sm">{entityId ? entities.find(e => e.id === entityId)?.name ?? entityId : 'No entity'}</p>
     return (
       <Select value={entityId ?? NONE} onValueChange={save} disabled={update.isPending}>
         <SelectTrigger aria-label="Business entity" className="max-w-sm">
