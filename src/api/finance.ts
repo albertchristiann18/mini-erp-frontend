@@ -7,7 +7,7 @@ import type {
   IntercompanyBalance, PnlIncomeStatement, PnlSalesExpenses, PnlPerformance, FinanceScope, CogsListing, FinancialPosition, FinancePeriodCloseCheck, FinancePeriodCloseWrite, FinancePeriodHistory, FinancePeriodReopenWrite,
 } from '../types/finance'
 import type { PaginatedResponse } from '../types/inventory'
-import type { HeldShopeeOrder, ShopeeIncomeHold, ShopeeUploadResult } from '../types/finance'
+import type { HeldShopeeOrder, ShopeeIncomeHold, ShopeeUploadResult, HeldShopeeFixResult } from '../types/finance'
 
 export const uploadShopeeFile = (kind: 'pesanan' | 'penghasilan' | 'saldo', channel: string, file: File) => {
   const form = new FormData()
@@ -20,7 +20,7 @@ export const uploadShopeeFile = (kind: 'pesanan' | 'penghasilan' | 'saldo', chan
 
 export const getHeldShopeeOrders = () => http.get<{ count: number; results: HeldShopeeOrder[] }>('/finance/held-orders/')
 export const fixHeldShopeeOrders = (payload: { sku: string; product: string }) =>
-  http.post<{ created: number; warnings?: string[] }>('/finance/held-orders/fix/', payload)
+  http.post<HeldShopeeFixResult>('/finance/held-orders/fix/', payload)
 export const getShopeeIncomeHolds = () => http.get<ShopeeIncomeHold[]>('/finance/uploads/shopee/penghasilan/holds/')
 export const resolveShopeeIncomeHold = (id: string, payload: { reason: string; category?: string }) =>
   http.post<{ id: string; resolved: boolean }>(`/finance/uploads/shopee/penghasilan/holds/${id}/resolve/`, payload)

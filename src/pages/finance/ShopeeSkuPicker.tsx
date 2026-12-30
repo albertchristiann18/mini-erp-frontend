@@ -4,8 +4,9 @@ import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { useVariantSearch } from '../../hooks/api/inventory'
 import { useFixHeldShopeeOrders } from '../../hooks/api/useShopeeUploads'
+import type { HeldShopeeFixResult } from '../../types/finance'
 
-export function ShopeeSkuPicker({ sku, onClose, onFixed, status, refreshing, onRetry }: { sku: string; onClose: () => void; onFixed: (warnings: string[]) => void; status?: string; refreshing: boolean; onRetry?: () => void }) {
+export function ShopeeSkuPicker({ sku, onClose, onFixed, status, refreshing, onRetry }: { sku: string; onClose: () => void; onFixed: (result: HeldShopeeFixResult) => void; status?: string; refreshing: boolean; onRetry?: () => void }) {
   const description = useId()
   const [search, setSearch] = useState('')
   const variants = useVariantSearch({ search, page_size: 10 }, !!search.trim())
@@ -29,7 +30,7 @@ export function ShopeeSkuPicker({ sku, onClose, onFixed, status, refreshing, onR
       {variants.data?.results.map(variant => (
         <Button key={variant.id} variant="outline" disabled={fix.isPending || refreshing} onClick={() => fix.mutate(
           { sku, product: variant.id },
-          { onSuccess: result => onFixed(result.warnings ?? []) },
+          { onSuccess: onFixed },
         )}>
           {variant.sku_variant_code} — {variant.name} ({variant.product_name})
         </Button>

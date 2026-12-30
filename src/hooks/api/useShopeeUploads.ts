@@ -5,7 +5,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import { heldShopeeOrderKeys, recapKeys, shopeeIncomeHoldKeys, shopeeUploadChannelKeys } from '../../lib/financeKeys'
 import type { ApiError } from '../../lib/errors'
 import type { MarketplaceConnection } from '../../types/marketplace'
-import type { ShopeeUploadResult } from '../../types/finance'
+import type { HeldShopeeFixResult, ShopeeUploadResult } from '../../types/finance'
 
 export const useShopeeUploadChannels = () => {
   const company = useAuth().user?.company_id
@@ -41,7 +41,7 @@ export const useUploadShopeeFile = () => {
 }
 export const useFixHeldShopeeOrders = () => {
   const invalidate = useInvalidateShopee()
-  return useMutation<{ created: number; warnings?: string[] }, ApiError, { sku: string; product: string }>({ mutationFn: fixHeldShopeeOrders, onSuccess: invalidate })
+  return useMutation<HeldShopeeFixResult, ApiError, { sku: string; product: string }>({ mutationFn: fixHeldShopeeOrders, onSuccess: invalidate })
 }
 export const useResolveShopeeIncomeHold = () => {
   const invalidate = useInvalidateShopee()

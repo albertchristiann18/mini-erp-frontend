@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
+import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { useAuth } from '../../contexts/AuthContext'
 import { useHeldShopeeOrders, useShopeeUploadChannels, useUploadShopeeFile } from '../../hooks/api/useShopeeUploads'
 import { ShopeeIncomeHolds } from './ShopeeIncomeHolds'
+import { SkippedShopeeOrders } from './SkippedShopeeOrders'
 
 export default function ShopeeUploadsPage() {
   const { user } = useAuth()
@@ -56,12 +58,25 @@ export default function ShopeeUploadsPage() {
           ))}
         </div>
       )}
+      <div role="status">
+        {upload.data?.status && (
+          <Badge variant={upload.data.status === 'COMPLETE' ? 'success' : 'warning'}>
+            {upload.data.status === 'COMPLETE' ? 'All orders imported' : 'File not fully imported'}
+          </Badge>
+        )}
+      </div>
       {upload.data && (
         <div>
           <p>Created: {upload.data.created}</p>
           <p>Updated: {upload.data.updated}</p>
           <p>Held: {upload.data.held}</p>
           <p>Mismatches: {upload.data.mismatches}</p>
+          {upload.data.status && (
+            <>
+              <p>Skipped: {upload.data.skipped?.length ?? 0}</p>
+              <SkippedShopeeOrders orders={upload.data.skipped ?? []} note="Fix the cause, then upload the file again" />
+            </>
+          )}
           {upload.data.warnings?.map((warning, index) => <p key={index}>{warning}</p>)}
         </div>
       )}

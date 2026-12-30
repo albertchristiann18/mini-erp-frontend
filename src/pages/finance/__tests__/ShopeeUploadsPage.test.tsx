@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
@@ -20,7 +20,7 @@ beforeEach(() => server.use(http.get(`${apiBaseUrl}/finance/held-orders/`, () =>
 afterEach(() => { vi.restoreAllMocks(); auth.role = 'finance' })
 
 it('uploads a Data Pesanan file for the selected Shopee channel and shows the result', async () => {
-  const post = vi.spyOn(apiHttp, 'post').mockResolvedValueOnce({ created: 2, updated: 3, held: 0, mismatches: 4 })
+  const post = vi.spyOn(apiHttp, 'post').mockResolvedValueOnce({ status: 'COMPLETE', created: 2, updated: 3, held: 0, mismatches: 4, skipped: [] })
   server.use(
     http.get(`${apiBaseUrl}/marketplace-connections/`, () => HttpResponse.json({
       count: 1, next: null, previous: null,
@@ -40,6 +40,9 @@ it('uploads a Data Pesanan file for the selected Shopee channel and shows the re
 
   await waitFor(() => expect(post).toHaveBeenCalled())
   expect(post.mock.calls[0][0]).toBe('/finance/uploads/shopee/pesanan/')
+  expect(await screen.findByRole('status')).toHaveTextContent('All orders imported')
+  expect(screen.getByText('Skipped: 0')).toBeInTheDocument()
+  expect(screen.queryByRole('table', { name: 'Skipped orders' })).toBeNull()
   const uploaded = post.mock.calls[0][1] as FormData
   expect(uploaded.get('channel')).toBe('channel-1')
   expect((uploaded.get('file') as File).name).toBe('orders.xlsx')
@@ -51,7 +54,7 @@ it('uploads a Data Pesanan file for the selected Shopee channel and shows the re
 
 it('shows the held count and a Fix link after uploading without opening a picker', async () => {
   auth.role = 'finance'
-  vi.spyOn(apiHttp, 'post').mockResolvedValueOnce({ created: 0, updated: 0, held: 1, mismatches: 0 })
+  vi.spyOn(apiHttp, 'post').mockResolvedValueOnce({ status: 'PARTIAL', created: 0, updated: 0, held: 1, mismatches: 0, skipped: [] })
   server.use(
     http.get(`${apiBaseUrl}/marketplace-connections/`, () => HttpResponse.json({ next: null, results: [{ id: 'c1', display_name: 'Shop', platform: 'SHOPEE', is_active: true }] })),
     http.get(`${apiBaseUrl}/finance/held-orders/`, () => HttpResponse.json({ count: 0, results: [] })),
@@ -66,6 +69,10 @@ it('shows the held count and a Fix link after uploading without opening a picker
   await user.upload(screen.getByLabelText('Data Pesanan file'), new File(['orders'], 'orders.xlsx'))
   await user.click(screen.getByRole('button', { name: 'Upload Data Pesanan' }))
   expect(await screen.findByText(/held: 1/i)).toBeInTheDocument()
+  expect(screen.getByRole('status')).toHaveTextContent('File not fully imported')
+  expect(screen.getByText('Skipped: 0')).toBeInTheDocument()
+  expect(screen.queryByRole('table', { name: 'Skipped orders' })).toBeNull()
+  expect(screen.queryByText(/Fix the cause/)).toBeNull()
   expect(screen.getByRole('link', { name: /fix held orders/i })).toHaveAttribute('href', '/finance/shopee-uploads/fix')
   await waitFor(() => expect(screen.getByRole('button', { name: 'Upload Data Pesanan' })).toBeEnabled())
   expect(screen.queryByRole('dialog')).toBeNull()
@@ -133,4 +140,55 @@ it('shows blockers to finance users without a resolve action', async () => {
   render(<QueryClientProvider client={client}><MemoryRouter><ShopeeUploadsPage /></MemoryRouter></QueryClientProvider>)
   expect(await screen.findByText(/Price mismatch/)).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Resolve' })).toBeNull()
+})
+
+async function renderWithChannel() {
+  server.use(
+    http.get(`${apiBaseUrl}/marketplace-connections/`, () => HttpResponse.json({ next: null, results: [{ id: 'c1', display_name: 'Shop', platform: 'SHOPEE', is_active: true }] })),
+    http.get(`${apiBaseUrl}/finance/uploads/shopee/penghasilan/holds/`, () => HttpResponse.json([])),
+  )
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><MemoryRouter><ShopeeUploadsPage /></MemoryRouter></QueryClientProvider>)
+  const user = userEvent.setup()
+  await screen.findByRole('option', { name: 'Shop' })
+  await user.selectOptions(screen.getByLabelText('Channel'), 'c1')
+  const send = async (file: 'Data Pesanan' | 'Data Penghasilan') => {
+    await user.upload(screen.getByLabelText(`${file} file`), new File(['x'], 'x.xlsx'))
+    await user.click(screen.getByRole('button', { name: `Upload ${file}` }))
+  }
+  return { send }
+}
+
+it('lists each skipped order with its reason when the file was not fully imported', async () => {
+  vi.spyOn(apiHttp, 'post').mockResolvedValueOnce({ status: 'PARTIAL', created: 1, updated: 0, held: 0, mismatches: 0, skipped: [
+    { order_number: 'order-1', reason: 'The month is closed.' },
+    { order_number: 'order-1', reason: 'Not enough stock.' },
+  ] })
+  const { send } = await renderWithChannel()
+  const headline = screen.getByRole('status')
+  expect(headline).toBeEmptyDOMElement()
+  await send('Data Pesanan')
+  expect(await screen.findByText('Skipped: 2')).toBeInTheDocument()
+  expect(screen.getByRole('status')).toBe(headline)
+  expect(headline).toHaveTextContent('File not fully imported')
+  const table = within(screen.getByRole('table', { name: 'Skipped orders' }))
+  expect(table.getByRole('columnheader', { name: 'Order number' })).toBeInTheDocument()
+  expect(table.getByRole('columnheader', { name: 'Reason' })).toBeInTheDocument()
+  expect(table.getByRole('row', { name: 'order-1 The month is closed.' })).toBeInTheDocument()
+  expect(table.getByRole('row', { name: 'order-1 Not enough stock.' })).toBeInTheDocument()
+  expect(screen.getByText('Fix the cause, then upload the file again')).toBeInTheDocument()
+})
+
+it('shows no headline, skipped count or table for an income file uploaded after an order file', async () => {
+  vi.spyOn(apiHttp, 'post')
+    .mockResolvedValueOnce({ status: 'PARTIAL', created: 0, updated: 0, held: 0, mismatches: 0, skipped: [{ order_number: 'order-1', reason: 'The month is closed.' }] })
+    .mockResolvedValueOnce({ created: 5, updated: 0, held: 0, mismatches: 0 })
+  const { send } = await renderWithChannel()
+  await send('Data Pesanan')
+  expect(await screen.findByRole('table', { name: 'Skipped orders' })).toBeInTheDocument()
+  await send('Data Penghasilan')
+  expect(await screen.findByText('Created: 5')).toBeInTheDocument()
+  expect(screen.getByRole('status')).toBeEmptyDOMElement()
+  expect(screen.queryByText(/Skipped:/)).toBeNull()
+  expect(screen.queryByRole('table', { name: 'Skipped orders' })).toBeNull()
 })
