@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  createFinanceSubcategory, createRecap, getFinanceCashAccounts, getFinanceCutoff,
+  createFinanceSubcategory, createRecap, deleteRecap, getFinanceCashAccounts, getFinanceCutoff,
   getFinanceOpenings, getFinanceScopeOptions, getFinanceSubcategories, getIntercompanyBalance, getRecap, saveFinanceOpenings, updateRecap,
 } from '../../api/finance'
 import { useAuth } from '../../contexts/AuthContext'
@@ -105,6 +105,16 @@ export const useSaveRecap = () => {
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: recapKeys.lists() }),
     // Stale after a save or a refused pay back; not returned, so the dialog never waits for it.
+    onSettled: () => { void qc.invalidateQueries({ queryKey: intercompanyBalanceKeys.lists() }) },
+  })
+}
+
+export const useDeleteRecap = () => {
+  const qc = useQueryClient()
+  return useMutation<void, ApiError, string>({
+    mutationFn: deleteRecap,
+    // Not returned: the page being shown may no longer exist, and the dialog must not wait for it.
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: recapKeys.lists() }) },
     onSettled: () => { void qc.invalidateQueries({ queryKey: intercompanyBalanceKeys.lists() }) },
   })
 }

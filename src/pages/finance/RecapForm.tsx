@@ -11,14 +11,9 @@ import type { ApiError } from '../../lib/errors'
 import { applyApiErrors } from '../../lib/formHelpers'
 import { wibLocalTime, wibInstant } from '../../lib/wibTime'
 import type { FinanceCashAccount, FinanceScopeOptions, FinanceSubcategory, RecapListing, RecapRow, RecapWrite } from '../../types/finance'
-import { categoryOptions, directionOptions, manualDirections } from './recapOptions'
+import { categoryOptions, conflictMessages, directionOptions, manualDirections } from './recapOptions'
 import { formSchema } from './recapSchema'
 import { RecapAmount, RecapDestination, RecapPurpose, RecapSelect } from './RecapTransferFields'
-
-const conflictMessages: Record<string, string> = {
-  period_closed: 'This month is closed for an entity in this transaction. Refresh the register before retrying.',
-  openings_required: 'Opening balances are missing for an entity in this transaction. Set them up before retrying.',
-}
 
 interface RecapFormProps {
   row?: RecapRow

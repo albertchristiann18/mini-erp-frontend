@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, useLocation } from 'react-router-dom'
@@ -953,7 +953,7 @@ it('creates a subcategory inline and records a transaction in the selected entit
   })
 })
 
-it('lets only finance roles edit manual rows in an open entity period', async () => {
+it('lets only finance roles edit and delete manual rows in an open entity period', async () => {
   auth.role = 'finance'
   registerReferences()
   let patchPayload: unknown
@@ -978,6 +978,8 @@ it('lets only finance roles edit manual rows in an open entity period', async ()
   const user = userEvent.setup()
   expect(await screen.findByText('System')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Edit System receipt' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Delete System receipt' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Delete Office rent' })).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Edit Office rent' }))
   const dialog = within(screen.getByRole('dialog', { name: 'Edit transaction' }))
   await user.clear(dialog.getByLabelText('Label'))
@@ -994,6 +996,7 @@ it('lets only finance roles edit manual rows in an open entity period', async ()
   await user.selectOptions(screen.getByLabelText('Scope'), 'brand:b1')
   expect(await screen.findByRole('columnheader', { name: 'Entity' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Edit February rent' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Delete February rent' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Add transaction' })).toBeNull()
 
   await user.selectOptions(screen.getByLabelText('Scope'), 'entity:e1')
@@ -1001,7 +1004,15 @@ it('lets only finance roles edit manual rows in an open entity period', async ()
   fireEvent.change(screen.getByLabelText('Period'), { target: { value: '2026-01' } })
   expect(await screen.findByText('Example Entity · Closed')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Edit February rent' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Delete February rent' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Add transaction' })).toBeNull()
+
+  cleanup()
+  auth.role = 'viewer'
+  renderPage('?scope=entity:e1&period=2026-02')
+  expect(await screen.findByText('February rent')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Edit February rent' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Delete February rent' })).toBeNull()
 })
 
 it('uses the next cutoff month after the company cutoff and retries a failed register load', async () => {
@@ -1144,4 +1155,168 @@ it('warns about stock received after a sale in plain words without blocking the 
 it('keeps the generic rendering for a stale receivable warning', async () => {
   const { dialog } = await openCloseDialogWithWarning({ code: 'stale_receivable', ...saleWarning })
   expect(await dialog.findByText(/Warning: stale receivable/)).toHaveTextContent('Warning: stale receivable — Order ID: order-uuid-1 · Order number: SO-0042 · Confirmed at: 2026-02-05T18:15:00Z · Products: Blue Mug, Red Cap')
+})
+
+describe('deleting a recap entry', () => {
+  const transferRow = {
+    ...row, id: 'recap-3', category: 'TRANSFER', label: '', subcategory: null, subcategory_name: null,
+    transfer_pair: 'transfer-pair',
+  } as const
+
+  const openEntity: RecapListing = {
+    ...emptyListing, scope: 'entity:e1', statuses: [{ entity: 'e1', status: 'OPEN', closed_at: null }],
+  }
+
+  function registerRecap(listing: (page: string) => Response) {
+    auth.role = 'finance'
+    registerReferences()
+    server.use(http.get(`${apiBaseUrl}/finance/recap/`, ({ request }) =>
+      listing(new URL(request.url).searchParams.get('page') ?? '1')))
+  }
+
+  const total = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling
+
+  it('deletes the entry, closes the dialog and refreshes the list, totals and balances', async () => {
+    let deleted: unknown
+    registerRecap(() => HttpResponse.json(deleted
+      ? { ...openEntity, opening: '1000.00', closing: '1000.00' }
+      : { ...openEntity, count: 1, results: [row], totals: { in: '0.00', out: '100.00' }, opening: '1000.00', closing: '900.00' }))
+    server.use(http.delete(`${apiBaseUrl}/finance/recap/:id/`, ({ params }) => {
+      deleted = params.id
+      return new HttpResponse(null, { status: 204 })
+    }))
+    renderPage('?scope=entity:e1&period=2026-02')
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Delete Office rent' }))
+    expect(total('Total out')).toHaveTextContent(/Rp\s100$/)
+    expect(total('Closing')).toHaveTextContent(/Rp\s900$/)
+    await user.click(within(screen.getByRole('dialog', { name: 'Delete transaction' })).getByRole('button', { name: 'Delete' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(await screen.findByText('No Recap transactions match these filters.')).toBeInTheDocument()
+    expect(deleted).toBe('recap-1')
+    expect(screen.queryByText('Office rent')).toBeNull()
+    expect(total('Total out')).toHaveTextContent(/Rp\s0$/)
+    expect(total('Closing')).toHaveTextContent(/1\.000$/)
+  })
+
+  async function openDelete(user: ReturnType<typeof userEvent.setup>, name: string) {
+    renderPage('?scope=entity:e1&period=2026-02')
+    await user.click(await screen.findByRole('button', { name }))
+    return within(screen.getByRole('dialog', { name: 'Delete transaction' }))
+  }
+
+  function registerEntry(entry: unknown, refusal?: () => Response | Promise<Response>) {
+    registerRecap(() => HttpResponse.json({ ...openEntity, count: 1, results: [entry] }))
+    const deleted: unknown[] = []
+    server.use(http.delete(`${apiBaseUrl}/finance/recap/:id/`, ({ params }) => {
+      deleted.push(params.id)
+      return refusal ? refusal() : new HttpResponse(null, { status: 204 })
+    }))
+    return deleted
+  }
+
+  it('names a labelled entry by label, date, account and amount without mentioning a transfer', async () => {
+    registerEntry(row)
+    const dialog = await openDelete(userEvent.setup(), 'Delete Office rent')
+    const description = dialog.getByText(/Office rent/)
+    expect(description).toHaveTextContent(/5 Feb 2026.*08[.:]15/)
+    expect(description).toHaveTextContent(/Bank/)
+    expect(description).toHaveTextContent(/Rp\s101/)
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/Office rent.*Bank.*101/)
+    expect(dialog.queryByText(/both sides/i)).toBeNull()
+  })
+
+  it('names an unlabelled transfer by category and says both sides are deleted', async () => {
+    registerEntry(transferRow)
+    const dialog = await openDelete(userEvent.setup(), 'Delete transaction')
+    expect(dialog.getByText(/Transfer ·/)).toBeInTheDocument()
+    expect(dialog.getByText('Both sides of this transfer will be deleted.')).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/Transfer ·.*Both sides of this transfer will be deleted\./)
+  })
+
+  it('sends nothing when the user cancels', async () => {
+    const deleted = registerEntry(row)
+    const user = userEvent.setup()
+    const dialog = await openDelete(user, 'Delete Office rent')
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(deleted).toEqual([])
+  })
+
+  it('disables the confirm button and cannot be dismissed while deleting', async () => {
+    let release = () => {}
+    const held = new Promise<void>(resolve => { release = resolve })
+    registerEntry(row, async () => {
+      await held
+      return new HttpResponse(null, { status: 204 })
+    })
+    const user = userEvent.setup()
+    const dialog = await openDelete(user, 'Delete Office rent')
+    await user.click(dialog.getByRole('button', { name: 'Delete' }))
+    expect(await dialog.findByRole('button', { name: 'Deleting…' })).toBeDisabled()
+    expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    release()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it.each([
+    ['a closed month on a transfer', 409, { code: 'period_closed' },
+      'This month is closed for an entity in this transaction. Refresh the register before retrying.'],
+    ['a later pay back above the amount owed', 400, { code: 'exceeds_stock_owed', owed: '50.00' },
+      'This entry cannot be deleted because a later stock pay back would then be more than the amount owed.'],
+    ['a system row', 400, { detail: 'System rows cannot be changed' }, 'System rows cannot be changed'],
+  ])('shows the refusal for %s and keeps the entry', async (_case, status, body, message) => {
+    registerEntry(transferRow, () => HttpResponse.json(body, { status }))
+    const user = userEvent.setup()
+    const dialog = await openDelete(user, 'Delete transaction')
+    await user.click(dialog.getByRole('button', { name: 'Delete' }))
+    const alert = await dialog.findByRole('alert')
+    expect(alert).toHaveTextContent(message)
+    expect(alert).toHaveFocus()
+    expect(dialog.getByRole('button', { name: 'Delete' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Delete transaction', hidden: true })).toBeInTheDocument()
+  })
+
+  it('goes back to page 1 after deleting the only row of page 2', async () => {
+    let deleted = false
+    registerRecap(page => {
+      if (page === '1') return HttpResponse.json({ ...openEntity, count: deleted ? 1 : 2, next: deleted ? null : '/next', results: [{ ...row, id: 'recap-2', label: 'First page entry' }] })
+      if (deleted) return HttpResponse.json({ detail: 'Invalid page.' }, { status: 404 })
+      return HttpResponse.json({ ...openEntity, count: 2, results: [row] })
+    })
+    server.use(http.delete(`${apiBaseUrl}/finance/recap/recap-1/`, () => {
+      deleted = true
+      return new HttpResponse(null, { status: 204 })
+    }))
+    renderPage('?scope=entity:e1&period=2026-02&page=2')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Delete Office rent' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }))
+    expect(await screen.findByText('First page entry')).toBeInTheDocument()
+    expect(new URLSearchParams(screen.getByLabelText('Location').textContent ?? '').get('page')).toBe('1')
+    expect(screen.queryByText('Invalid page.')).toBeNull()
+  })
+
+  it('goes back to page 1 after deleting a transfer whose two sides are all of page 2', async () => {
+    let deleted = false
+    registerRecap(page => {
+      if (page === '1') return HttpResponse.json({ ...openEntity, count: deleted ? 1 : 3, next: deleted ? null : '/next', results: [{ ...row, id: 'recap-2', label: 'First page entry' }] })
+      if (deleted) return HttpResponse.json({ detail: 'Invalid page.' }, { status: 404 })
+      return HttpResponse.json({ ...openEntity, count: 3, results: [transferRow, { ...transferRow, id: 'recap-4', cash_account: 'bank-2', direction: 'IN' }] })
+    })
+    server.use(http.delete(`${apiBaseUrl}/finance/recap/recap-3/`, () => {
+      deleted = true
+      return new HttpResponse(null, { status: 204 })
+    }))
+    renderPage('?scope=entity:e1&period=2026-02&page=2')
+    const user = userEvent.setup()
+    await user.click((await screen.findAllByRole('button', { name: 'Delete transaction' }))[0])
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }))
+    expect(await screen.findByText('First page entry')).toBeInTheDocument()
+    expect(new URLSearchParams(screen.getByLabelText('Location').textContent ?? '').get('page')).toBe('1')
+  })
 })

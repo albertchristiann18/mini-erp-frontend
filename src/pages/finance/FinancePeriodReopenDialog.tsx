@@ -8,13 +8,12 @@ import { ErrorState, Loading } from '../../components/ui/queryPrimitives'
 import { Textarea } from '../../components/ui/textarea'
 import { useFinancePeriodHistory, useReopenFinancePeriod } from '../../hooks/api/useFinancePeriodClose'
 import { serverMessage, type ApiError } from '../../lib/errors'
+import { focusOnMount } from '../../lib/utils'
 
 const schema = z.object({
   reason: z.string().trim().min(1, 'Reason is required.').max(500, 'Reason must be 500 characters or fewer.'),
 })
 type Fields = z.infer<typeof schema>
-
-const focusOnMount = (node: HTMLElement | null) => node?.focus()
 
 interface FinancePeriodReopenDialogProps {
   entity: string

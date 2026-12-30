@@ -10,6 +10,7 @@ import { useRecapFilters } from '../../hooks/finance/useRecapFilters'
 import type { RecapRow } from '../../types/finance'
 import { FinanceReportHeader } from './FinanceReportHeader'
 import { OpeningsPrompt } from './OpeningsPrompt'
+import { RecapDeleteDialog } from './RecapDeleteDialog'
 import { RecapFilterBar } from './RecapFilters'
 import { RecapForm } from './RecapForm'
 import { RecapTable } from './RecapTable'
@@ -20,6 +21,7 @@ export default function RecapPage() {
   const canUpload = user?.role === 'admin' || user?.role === 'finance'
   const held = useHeldShopeeOrders(canUpload)
   const [editor, setEditor] = useState<{ context: string; row?: RecapRow }>()
+  const [deleting, setDeleting] = useState<{ context: string; row: RecapRow }>()
   const entity = filters.scope.startsWith('entity:') ? filters.scope.slice(7) : ''
   const brand = filters.scope.startsWith('brand:') ? filters.scope.slice(6) : ''
   const cashAccounts = useFinanceCashAccounts(entity || undefined, ready)
@@ -62,8 +64,8 @@ export default function RecapPage() {
         period={filters.period}
         cutoff={recap.data?.period.end}
         statuses={recap.data?.statuses ?? []}
-        onScopeChange={value => { setEditor(undefined); updateFilter('scope', value) }}
-        onPeriodChange={value => { setEditor(undefined); updateFilter('period', value) }}
+        onScopeChange={value => { setEditor(undefined); setDeleting(undefined); updateFilter('scope', value) }}
+        onPeriodChange={value => { setEditor(undefined); setDeleting(undefined); updateFilter('period', value) }}
       />
       {referenceError && <ErrorState error={referenceError.error} onRetry={referenceError.refetch} />}
       {isLoading && <Loading />}
@@ -88,6 +90,7 @@ export default function RecapPage() {
                     accounts={accounts}
                     scopes={scopeOptions}
                     onEdit={canWrite ? row => setEditor({ context, row }) : undefined}
+                    onDelete={canWrite ? row => setDeleting({ context, row }) : undefined}
                   />
                   <Pagination
                     page={filters.page ?? 1}
@@ -109,6 +112,20 @@ export default function RecapPage() {
           entities={scopes.data?.entities ?? []}
           subcategories={subcategories.data ?? []}
           onClose={() => setEditor(undefined)}
+        />
+      )}
+      {canWrite && recap.data && deleting?.context === context && (
+        <RecapDeleteDialog
+          row={deleting.row}
+          accounts={accounts}
+          onClose={() => setDeleting(undefined)}
+          onDeleted={() => {
+            setDeleting(undefined)
+            // A page left with no rows no longer exists, so its refetch would fail.
+            const page = filters.page ?? 1
+            const removed = deleting.row.transfer_pair ? 2 : 1
+            if (page > 1 && recap.data.results.length <= removed) updateFilter('page', String(page - 1))
+          }}
         />
       )}
     </div>
