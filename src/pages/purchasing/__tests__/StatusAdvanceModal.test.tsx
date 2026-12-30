@@ -933,3 +933,21 @@ describe("ORDERED transition — supplier list", () => {
     expect(toast.error).toHaveBeenCalledWith("Supplier not found.")
   })
 })
+
+it("shows a missing-buyer refusal in the ordering dialog until the next try", async () => {
+  const message = "Choose a business entity before ordering."
+  mockCheckResult = { can_transition: true, target_status: "ORDERED", missing_fields: [] }
+  mockUpdateMutateAsync.mockReset()
+    .mockRejectedValueOnce(normalizeError({ response: { status: 400, data: { buying_entity_id: [message] } } }))
+    .mockResolvedValue({})
+  vi.mocked(toast.error).mockClear()
+  renderModal(true, "ORDERED", { ...mockPO, status: "DRAFT" })
+  const confirm = screen.getByRole("button", { name: /confirm/i })
+
+  await userEvent.click(confirm)
+  expect(screen.getByRole("alert")).toHaveTextContent(message)
+  expect(toast.error).not.toHaveBeenCalled()
+
+  await userEvent.click(confirm)
+  expect(screen.queryByText(message)).not.toBeInTheDocument()
+})

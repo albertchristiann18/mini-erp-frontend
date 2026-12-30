@@ -37,7 +37,11 @@ function serve(businessEntity: string | null, rejection?: { status: number; body
     }),
     http.get(`${apiBaseUrl}/finance/scopes/`, () => HttpResponse.json({
       brands: [],
-      entities: [{ id: 'e1', name: 'North Seller', brand_id: 'b1' }, { id: 'e2', name: 'South Seller', brand_id: 'b1' }],
+      entities: [
+        { id: 'e1', name: 'North Seller', brand_id: 'b1', is_active: true },
+        { id: 'e2', name: 'South Seller', brand_id: 'b1', is_active: true },
+        { id: 'e3', name: 'West Seller', brand_id: 'b1', is_active: false },
+      ],
     })),
     http.get(`${apiBaseUrl}/*`, () => HttpResponse.json(emptyPage)),
   )
@@ -75,6 +79,20 @@ it.each([detail, edit])('saves a chosen business entity immediately on %s', asyn
 
   await waitFor(() => expect(screen.getByRole('combobox', { name: 'Business entity' })).toHaveTextContent('South Seller'))
   expect(api.patches).toEqual([{ business_entity: 'e2' }])
+})
+
+it.each([
+  [null, 'No entity', ['No entity', 'North Seller', 'South Seller']],
+  ['e3', 'West Seller (switched off)', ['No entity', 'North Seller', 'South Seller', 'West Seller (switched off)']],
+])('offers a switched-off entity only when it is the current one (%s)', async (current, shown, options) => {
+  serve(current)
+  renderAt(detail)
+
+  const select = await screen.findByRole('combobox', { name: 'Business entity' })
+  expect(select).toHaveTextContent(shown)
+  await userEvent.click(select)
+
+  expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(options)
 })
 
 it('clears the entity with an explicit null', async () => {
