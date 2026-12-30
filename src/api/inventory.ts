@@ -1,6 +1,6 @@
 import { http } from '../lib/http'
 import type { StockAdjustment } from '../types/inventory'
-import type { AvgSalesResult, Product, ProductVariant, ProductVariantStock, Warehouse, StockMovement, StockClosingRow, Category, PaginatedResponse, InventorySummaryResponse, Supplier, ProductSupplier, BusinessEntity } from '../types/inventory'
+import type { AvgSalesResult, Product, ProductVariant, ProductVariantStock, Warehouse, StockMovement, StockClosingRow, Category, PaginatedResponse, InventorySummaryResponse, Supplier, ProductSupplier, Brand, BusinessEntity } from '../types/inventory'
 
 export const getCategories = (params?: Record<string, string | number>): Promise<PaginatedResponse<Category>> =>
   http.get<PaginatedResponse<Category>>('/category/', { params })
@@ -199,17 +199,24 @@ export const deleteProductSupplier = (id: string): Promise<unknown> =>
 export const updateProductSupplier = (id: string, data: { supplier_link: string | null }): Promise<ProductSupplier> =>
   http.patch<ProductSupplier>(`/product-suppliers/${id}/`, data)
 
-export const getBusinessEntities = (params?: Record<string, string | number>): Promise<PaginatedResponse<BusinessEntity>> =>
-  http.get<PaginatedResponse<BusinessEntity>>('/business-entities/', { params })
+// Brands: the path name is historical.
+export const getBrands = (params?: Record<string, string | number>): Promise<PaginatedResponse<Brand>> =>
+  http.get<PaginatedResponse<Brand>>('/business-entities/', { params })
 
-export const createBusinessEntity = (data: { name: string; is_active?: boolean }): Promise<BusinessEntity> =>
-  http.post<BusinessEntity>('/business-entities/', data)
+export const createBrand = (data: { name: string; is_active?: boolean }): Promise<Brand> =>
+  http.post<Brand>('/business-entities/', data)
+
+export const updateBrand = (id: string, data: Partial<{ name: string; is_active: boolean }>): Promise<Brand> =>
+  http.patch<Brand>(`/business-entities/${id}/`, data)
+
+export const getBusinessEntities = (params?: Record<string, string | number>): Promise<PaginatedResponse<BusinessEntity>> =>
+  http.get<PaginatedResponse<BusinessEntity>>('/legal-entities/', { params })
+
+export const createBusinessEntity = (data: { name: string; brand_id: string }): Promise<BusinessEntity> =>
+  http.post<BusinessEntity>('/legal-entities/', data)
 
 export const updateBusinessEntity = (id: string, data: Partial<{ name: string; is_active: boolean }>): Promise<BusinessEntity> =>
-  http.patch<BusinessEntity>(`/business-entities/${id}/`, data)
-
-export const deleteBusinessEntity = (id: string): Promise<unknown> =>
-  http.delete(`/business-entities/${id}/`)
+  http.patch<BusinessEntity>(`/legal-entities/${id}/`, data)
 
 export interface ReconcileRow {
   sku: string

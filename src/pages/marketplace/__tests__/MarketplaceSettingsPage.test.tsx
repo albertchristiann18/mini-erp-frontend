@@ -22,7 +22,7 @@ vi.mock('../../../hooks/api/useRecap', () => ({ useFinanceScopeOptions: vi.fn() 
 
 const scopeOptions = {
   brands: [],
-  entities: [{ id: 'e1', name: 'North Seller', brand_id: 'b1' }, { id: 'e2', name: 'South Seller', brand_id: 'b1' }],
+  entities: [{ id: 'e1', name: 'North Seller', brand_id: 'b1', is_active: true }, { id: 'e2', name: 'South Seller', brand_id: 'b1', is_active: true }],
 }
 beforeEach(() => vi.mocked(useFinanceScopeOptions).mockReturnValue(querySuccess(scopeOptions)))
 
@@ -328,6 +328,7 @@ it.each([
   ['loading', () => queryPending<typeof scopeOptions>(), 'Loading business entities...'],
   ['empty', () => querySuccess({ brands: [], entities: [] }), 'No business entities yet. Set up a business entity first.'],
   ['failed', () => queryError<typeof scopeOptions, typeof unavailable>(unavailable, vi.fn()), 'Could not load business entities'],
+  ['all switched off', () => querySuccess({ brands: [], entities: scopeOptions.entities.map(e => ({ ...e, is_active: false })) }), 'All business entities are switched off. Switch one on first.'],
 ])('explains a %s entity list on create', async (_state, result, text) => {
   vi.mocked(useFinanceScopeOptions).mockReturnValue(result() as never)
   setupConnectionHooks([])
@@ -338,4 +339,16 @@ it.each([
   const dialog = within(screen.getByRole('dialog'))
   expect(dialog.getByText(text)).toBeInTheDocument()
   expect(dialog.queryByRole('combobox')).not.toBeInTheDocument()
+})
+
+it('offers no switched-off entity for a new channel', async () => {
+  const [north, south] = scopeOptions.entities
+  vi.mocked(useFinanceScopeOptions).mockReturnValue(querySuccess({ brands: [], entities: [north, { ...south, is_active: false }] }))
+  setupConnectionHooks([])
+  renderPage()
+
+  await userEvent.click(screen.getByRole('button', { name: 'Connect Marketplace' }))
+  await userEvent.click(screen.getByRole('combobox', { name: 'Business entity' }))
+
+  expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(['North Seller'])
 })

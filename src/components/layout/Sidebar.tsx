@@ -26,6 +26,7 @@ const navItems: NavItem[] = [
     children: [
       { label: 'Products', to: '/inventory/products' },
       { label: 'Categories', to: '/inventory/categories' },
+      { label: 'Brands', to: '/inventory/brands' },
       { label: 'Business Entities', to: '/inventory/business-entities' },
       { label: 'Color Abbreviations', to: '/inventory/color-abbreviations' },
       { label: 'Stock', to: '/inventory/stock' },

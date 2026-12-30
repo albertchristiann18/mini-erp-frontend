@@ -77,7 +77,7 @@ export function AlsoSellFrom({ product }: AlsoSellFromProps) {
   const [open, setOpen] = useState(false)
   // Stopped mirrors count too: they are resumed, not created again.
   const taken = new Set([product.business_entity, ...product.mirrors.map(m => m.business_entity)])
-  const entities = product.business_entity ? (scopes.data?.entities ?? []).filter(e => !taken.has(e.id)) : []
+  const entities = product.business_entity ? (scopes.data?.entities ?? []).filter(e => e.is_active && !taken.has(e.id)) : []
 
   return (
     <>

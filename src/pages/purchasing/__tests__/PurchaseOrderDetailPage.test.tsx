@@ -15,7 +15,10 @@ import type { PurchaseOrder } from '../../../types/purchasing'
 vi.mock('../../../hooks/api/useRecap', () => ({
   useFinanceScopeOptions: vi.fn(() => querySuccess({
     brands: [{ id: 'brand-1', name: 'Example Brand' }],
-    entities: [{ id: 'buyer-1', name: 'Example Buying Entity', brand_id: 'brand-1' }],
+    entities: [
+      { id: 'buyer-1', name: 'Example Buying Entity', brand_id: 'brand-1', is_active: true },
+      { id: 'buyer-off', name: 'Closed Buying Entity', brand_id: 'brand-1', is_active: false },
+    ],
   })),
 }))
 
@@ -195,6 +198,43 @@ it('saves the selected legal buying entity on a draft purchase order', async () 
   await user.click(screen.getByRole('button', { name: 'Save' }))
 
   expect(update).toHaveBeenCalledWith({ id: 'po-1', data: { has_discount: false, buying_entity_id: 'buyer-1' } })
+})
+
+it.each([
+  [null, ['No buying entity', 'Example Buying Entity']],
+  ['buyer-off', ['No buying entity', 'Example Buying Entity', 'Closed Buying Entity (switched off)']],
+])('offers a switched-off buyer only when it is the current one (%s)', async (buyer, options) => {
+  const user = userEvent.setup()
+  mockIsStaff = true
+  vi.mocked(useParams).mockReturnValue({ id: 'po-1' })
+  vi.mocked(usePurchaseOrder).mockReturnValue(hookResult({
+    ...basePo, buying_entity_id: buyer, editable_fields: { header: ['buying_entity_id'], order_detail: [] },
+  }))
+  renderPage()
+
+  await user.click(screen.getByRole('button', { name: 'Edit' }))
+  await user.click(screen.getByRole('combobox', { name: 'Buying Entity' }))
+
+  expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(options)
+})
+
+it('saves a draft that keeps its switched-off buyer, leaving the stored buyer alone', async () => {
+  const user = userEvent.setup()
+  mockIsStaff = true
+  vi.mocked(useParams).mockReturnValue({ id: 'po-1' })
+  vi.mocked(usePurchaseOrder).mockReturnValue(hookResult({
+    ...basePo, buying_entity_id: 'buyer-off', editable_fields: { header: ['buying_entity_id'], order_detail: [] },
+  }))
+  const update = vi.fn<ReturnType<typeof useUpdatePurchaseOrder>['mutateAsync']>().mockResolvedValue({})
+  vi.mocked(useUpdatePurchaseOrder).mockReturnValue(idleMutation({ mutateAsync: update }))
+  renderPage()
+
+  await user.click(screen.getByRole('button', { name: 'Edit' }))
+  expect(screen.getByRole('combobox', { name: 'Buying Entity' })).toHaveTextContent('Closed Buying Entity (switched off)')
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+
+  expect(update).toHaveBeenCalledWith({ id: 'po-1', data: { has_discount: false } })
+  expect(toast.success).toHaveBeenCalledWith('Purchase order updated')
 })
 
 it.each([

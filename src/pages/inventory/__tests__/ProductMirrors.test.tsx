@@ -29,9 +29,10 @@ beforeEach(() => vi.clearAllMocks())
 
 const emptyPage = { count: 0, next: null, previous: null, results: [] }
 const entities = [
-  { id: 'e1', name: 'North Seller', brand_id: 'b1' },
-  { id: 'e2', name: 'South Seller', brand_id: 'b1' },
-  { id: 'e3', name: 'East Seller', brand_id: 'b1' },
+  { id: 'e1', name: 'North Seller', brand_id: 'b1', is_active: true },
+  { id: 'e2', name: 'South Seller', brand_id: 'b1', is_active: true },
+  { id: 'e3', name: 'East Seller', brand_id: 'b1', is_active: true },
+  { id: 'e4', name: 'West Seller', brand_id: 'b1', is_active: false },
 ]
 const south = { id: 'm2', business_entity: 'e2', business_entity_name: 'South Seller', is_active: true }
 const east = { id: 'm3', business_entity: 'e3', business_entity_name: 'East Seller', is_active: false }
@@ -104,7 +105,7 @@ async function chooseAndSave(option: string) {
 }
 
 describe('adding a mirror', () => {
-  it('offers only entities that neither own nor mirror the product, stopped mirrors included', async () => {
+  it('offers only switched-on entities that neither own nor mirror the product, stopped mirrors included', async () => {
     serve({ mirrors: [east] })
     renderAt()
     const { user, select } = await openDialog()

@@ -37,17 +37,21 @@ function serve(businessEntity: string | null, rejection?: { status: number; body
     }),
     http.get(`${apiBaseUrl}/finance/scopes/`, () => HttpResponse.json({
       brands: [],
-      entities: [{ id: 'e1', name: 'North Seller', brand_id: 'b1' }, { id: 'e2', name: 'South Seller', brand_id: 'b1' }],
+      entities: [
+        { id: 'e1', name: 'North Seller', brand_id: 'b1', is_active: true },
+        { id: 'e2', name: 'South Seller', brand_id: 'b1', is_active: true },
+        { id: 'e3', name: 'West Seller', brand_id: 'b1', is_active: false },
+      ],
     })),
     http.get(`${apiBaseUrl}/*`, () => HttpResponse.json(emptyPage)),
   )
   return { patches, loads: () => loads }
 }
 
-function renderAt(path: string, isStaff = true) {
+function renderAt(path: string, isStaff = true, role: string | null = null) {
   const Wrapper = createQueryWrapper()
   render(
-    <AuthContext.Provider value={authSession(isStaff)}><Wrapper>
+    <AuthContext.Provider value={authSession(isStaff, role)}><Wrapper>
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/inventory/products/:id" element={<ProductDetailPage />} />
@@ -75,6 +79,20 @@ it.each([detail, edit])('saves a chosen business entity immediately on %s', asyn
 
   await waitFor(() => expect(screen.getByRole('combobox', { name: 'Business entity' })).toHaveTextContent('South Seller'))
   expect(api.patches).toEqual([{ business_entity: 'e2' }])
+})
+
+it.each([
+  [null, 'No entity', ['No entity', 'North Seller', 'South Seller']],
+  ['e3', 'West Seller (switched off)', ['No entity', 'North Seller', 'South Seller', 'West Seller (switched off)']],
+])('offers a switched-off entity only when it is the current one (%s)', async (current, shown, options) => {
+  serve(current)
+  renderAt(detail)
+
+  const select = await screen.findByRole('combobox', { name: 'Business entity' })
+  expect(select).toHaveTextContent(shown)
+  await userEvent.click(select)
+
+  expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(options)
 })
 
 it('clears the entity with an explicit null', async () => {
@@ -145,5 +163,23 @@ it('tells staff to set up a business entity first when there is none', async () 
   renderAt(detail)
 
   expect(await screen.findByText('No business entities yet. Set up a business entity first.')).toBeVisible()
+  expect(screen.queryByRole('link', { name: 'Set up a business entity first' })).not.toBeInTheDocument()
   expect(screen.queryByRole('combobox', { name: 'Business entity' })).not.toBeInTheDocument()
+})
+
+it.each([true, false])('links an admin (staff: %s) to the business entities page when there is none', async isStaff => {
+  serve(null)
+  server.use(http.get(`${apiBaseUrl}/finance/scopes/`, () => HttpResponse.json({ brands: [], entities: [] })))
+  renderAt(detail, isStaff, 'admin')
+
+  expect(await screen.findByRole('link', { name: 'Set up a business entity first' })).toHaveAttribute('href', '/inventory/business-entities')
+})
+
+it('shows a user who is neither staff nor admin no setup prompt when there are no entities', async () => {
+  serve(null)
+  server.use(http.get(`${apiBaseUrl}/finance/scopes/`, () => HttpResponse.json({ brands: [], entities: [] })))
+  renderAt(detail, false)
+
+  expect(await screen.findByText('No entity')).toBeVisible()
+  expect(screen.queryByText(/No business entities yet/)).not.toBeInTheDocument()
 })

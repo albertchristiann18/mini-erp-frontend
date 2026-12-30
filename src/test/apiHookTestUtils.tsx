@@ -59,12 +59,12 @@ export function createQueryWrapper() {
 }
 
 /** A query wrapper with a signed-in staff user. Call once per render, not inside a wrapper. */
-export function createAuthQueryWrapper() {
+export function createAuthQueryWrapper(role: string | null = null) {
   const QueryWrapper = createQueryWrapper()
   return function AuthQueryWrapper({ children }: PropsWithChildren) {
     return (
       <AuthContext.Provider value={{
-        user: { id: 1, username: 'operator', email: '', is_staff: true, company_id: 'c1', company_name: 'Co', role: null },
+        user: { id: 1, username: 'operator', email: '', is_staff: true, company_id: 'c1', company_name: 'Co', role },
         tokens: null, isLoading: false, login: vi.fn(), logout: vi.fn(), refreshUser: vi.fn(),
       }}>
         <QueryWrapper>{children}</QueryWrapper>
