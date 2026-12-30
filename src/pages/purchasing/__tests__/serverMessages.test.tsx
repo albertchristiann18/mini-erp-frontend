@@ -10,6 +10,7 @@ import type { PropsWithChildren } from 'react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import client from '../../../api/client'
 import { createPurchaseOrder, updatePurchaseOrder } from '../../../api/purchasing'
+import { apiErrorLines } from '../../../hooks/purchasing/purchaseOrderDetailHelpers'
 import { usePurchaseOrderDetail } from '../../../hooks/purchasing/usePurchaseOrderDetail'
 import { usePreviewSourcingPool } from '../../../hooks/purchasing/useSourcingPool'
 import { toast } from '../../../lib/toast'
@@ -74,7 +75,7 @@ function renderDetail(po: PurchaseOrder | undefined) {
 }
 
 it.each([
-  [{ supplier_id: ['Supplier is locked after a payment.'] }, /Supplier is locked after a payment\./],
+  [{ supplier_id: ['Supplier is locked after a payment.'] }, /^Supplier: Supplier is locked after a payment\.$/],
   [{ error: 'Order is closed.' }, /^Order is closed\.$/],
   [{ order_details: [{}, { ordered_qty: ['Must be positive.'] }] }, /: Must be positive\.$/],
 ])('says why an order was not saved: %j', async (body, message) => {
@@ -85,6 +86,18 @@ it.each([
   await act(async () => result.current.handleSave())
 
   expect(result.current.validationErrors).toEqual([expect.stringMatching(message)])
+})
+
+it.each([
+  ['status', 'Status'],
+  ['order_details', 'Order Items'],
+  ['warehouse_id', 'Warehouse'],
+  ['product_variant_id', 'Variant'],
+  ['actual_shipping_fee', 'Actual Freight'],
+  ['occurred_at', 'Date and time (WIB)'],
+  ['short_receipts', 'Short Receipts'],
+])('names the %s field in words', (field, label) => {
+  expect(apiErrorLines({ status: 400, message: '', fieldErrors: { [field]: 'Refused.' } })).toEqual([`${label}: Refused.`])
 })
 
 function createOrder() {
