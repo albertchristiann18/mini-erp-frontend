@@ -83,6 +83,11 @@ export function VariantSearchSelect({ value, selectedLabel: externalSelectedLabe
 
   const variants = (data?.results ?? []).filter(v => !excludeVariantIds?.has(v.id))
 
+  // The list opens as a short "Loading..." box and grows, so it is brought into view again.
+  useEffect(() => {
+    if (open && portalTarget) dropdownRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [open, portalTarget, isLoading, isError, variants.length])
+
   const handleSearch = () => setActiveSearch(searchInput)
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -127,7 +132,7 @@ export function VariantSearchSelect({ value, selectedLabel: externalSelectedLabe
         onClick={() => {
           if (containerRef.current) {
             const rect = containerRef.current.getBoundingClientRect()
-            const dialog = containerRef.current.closest('[role="dialog"]') ?? null
+            const dialog = containerRef.current.closest('[data-dialog-body], [role="dialog"]')
             setPortalTarget(dialog)
             if (dialog) {
               const dialogRect = dialog.getBoundingClientRect()

@@ -205,7 +205,7 @@ export function AddItemModal({
 
   return (
     <Dialog open={open} onOpenChange={o => !o && onClose()}>
-      <DialogContent className="max-w-2xl max-h-[90vh] flex flex-col">
+      <DialogContent className="max-w-2xl" bodyClassName="flex flex-col">
         <DialogHeader className="flex-row items-center justify-between pr-8">
           <DialogTitle>Add Items</DialogTitle>
           {supplierId && (

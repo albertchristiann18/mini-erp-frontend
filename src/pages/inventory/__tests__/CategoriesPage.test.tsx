@@ -237,7 +237,9 @@ it('test_delete_category_blocked_shows_sku_modal', async () => {
   expect(screen.getByText('DRS-001')).toBeInTheDocument()
   expect(screen.getByText('DRS-002')).toBeInTheDocument()
   // jsdom has no layout: the limit is what keeps a long list inside the screen.
-  expect(screen.getByRole('dialog')).toHaveClass('max-h-[90vh]', 'overflow-y-auto')
+  const dialog = screen.getByRole('dialog')
+  expect(dialog).toHaveClass('max-h-[90vh]')
+  expect(dialog.querySelector('[data-dialog-body]')).toHaveClass('overflow-y-auto')
 })
 
 const dressCategory: Category = {

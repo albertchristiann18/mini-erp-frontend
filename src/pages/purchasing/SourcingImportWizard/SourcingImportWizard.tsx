@@ -49,7 +49,7 @@ export function SourcingImportWizard({ open, onClose, poId, supplierId, supplier
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) handleClose() }}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>Import from Sourcing Pool — {supplierName}</DialogTitle>
           <p className="text-xs text-muted-foreground">{stepLabel(step)}</p>
