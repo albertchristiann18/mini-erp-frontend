@@ -49,6 +49,7 @@ export default function MarketplaceSettingsPage() {
   const deleteMutation = useDeleteMarketplaceConnection()
   const scopes = useFinanceScopeOptions()
   const entities = scopes.data?.entities
+  const activeEntities = entities?.filter(e => e.is_active)
   const entityName = (id: string) => {
     if (entities) return entities.find(e => e.id === id)?.name ?? '—'
     return scopes.isError ? 'Business entity failed to load' : 'Loading business entity...'
@@ -214,15 +215,17 @@ export default function MarketplaceSettingsPage() {
             )}
             {!editId && (
               <FormField label="Business entity" error={errors.business_entity_id?.message} required>
-                {!entities ? (
+                {!activeEntities ? (
                   scopes.isError ? (
                     <div className="flex items-center gap-2 text-sm text-destructive">
                       <ErrorState compact error={scopes.error} onRetry={scopes.refetch} />
                       Could not load business entities
                     </div>
                   ) : <p className="text-sm text-muted-foreground">Loading business entities...</p>
-                ) : entities.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No business entities yet. Set up a business entity first.</p>
+                ) : activeEntities.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    {entities?.length ? 'All business entities are switched off. Switch one on first.' : 'No business entities yet. Set up a business entity first.'}
+                  </p>
                 ) : (
                   <Select
                     value={watch('business_entity_id')}
@@ -232,7 +235,7 @@ export default function MarketplaceSettingsPage() {
                       <SelectValue placeholder="Select business entity..." />
                     </SelectTrigger>
                     <SelectContent>
-                      {entities.map(e => <SelectItem key={e.id} value={e.id}>{e.name}</SelectItem>)}
+                      {activeEntities.map(e => <SelectItem key={e.id} value={e.id}>{e.name}</SelectItem>)}
                     </SelectContent>
                   </Select>
                 )}

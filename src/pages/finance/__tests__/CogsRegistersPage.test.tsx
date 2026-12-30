@@ -48,12 +48,12 @@ it('loads sales for the selected report scope, period, channel and owner', async
   expect(Object.fromEntries(params)).toMatchObject({ scope: 'company', period: '2026-02', channel: 'shop-1', entity: 'entity-1' })
 })
 
-it('shows and filters sales by entity in company scope', async () => {
+it('shows and filters sales by entity in company scope, switched-off entities included', async () => {
   const requests: URL[] = []
   server.use(
     http.get(`${apiBaseUrl}/finance/cutoff/`, () => HttpResponse.json({ cutoff_day: 25, cutoff_time: '22:00:00' })),
     http.get(`${apiBaseUrl}/marketplace-connections/`, () => HttpResponse.json({ next: null, results: [] })),
-    http.get(`${apiBaseUrl}/finance/scopes/`, () => HttpResponse.json({ brands: [], entities: [{ id: 'entity-1', name: 'Example Entity', brand_id: 'brand-1' }] })),
+    http.get(`${apiBaseUrl}/finance/scopes/`, () => HttpResponse.json({ brands: [], entities: [{ id: 'entity-1', name: 'Example Entity', brand_id: 'brand-1', is_active: true }, { id: 'entity-2', name: 'Closed Entity', brand_id: 'brand-1', is_active: false }] })),
     http.get(`${apiBaseUrl}/finance/cogs-sales/`, ({ request }) => {
       requests.push(new URL(request.url))
       return HttpResponse.json({
@@ -68,6 +68,7 @@ it('shows and filters sales by entity in company scope', async () => {
   expect(await screen.findByText('ORD-123')).toBeInTheDocument()
   expect(screen.getByRole('columnheader', { name: 'Entity' })).toBeInTheDocument()
   expect(screen.getByText('Example Entity', { selector: 'td' })).toBeInTheDocument()
+  expect(within(screen.getByLabelText('Entity')).getByRole('option', { name: 'Closed Entity' })).toBeInTheDocument()
   await userEvent.selectOptions(screen.getByLabelText('Entity'), 'entity-1')
   await waitFor(() => expect(Object.fromEntries(requests.at(-1)!.searchParams)).toMatchObject({ scope: 'company', entity: 'entity-1' }))
 })

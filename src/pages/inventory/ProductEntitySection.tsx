@@ -4,6 +4,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { useAuth } from '../../contexts/AuthContext'
 import { useUpdateProduct } from '../../hooks/api/inventory'
 import { useFinanceScopeOptions } from '../../hooks/api/useRecap'
+import { entityOptions } from '../../lib/entityOptions'
 import { serverMessage, type ApiError } from '../../lib/errors'
 import { toast } from '../../lib/toast'
 
@@ -64,7 +65,7 @@ export function ProductEntitySection({ productId, entityId, locked }: ProductEnt
         </SelectTrigger>
         <SelectContent>
           <SelectItem value={NONE}>No entity</SelectItem>
-          {entities.map(e => <SelectItem key={e.id} value={e.id}>{e.name}</SelectItem>)}
+          {entityOptions(entities, entityId).map(e => <SelectItem key={e.id} value={e.id}>{e.label}</SelectItem>)}
         </SelectContent>
       </Select>
     )

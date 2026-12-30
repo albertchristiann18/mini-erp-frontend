@@ -49,6 +49,7 @@ function StatusAdvanceModalSession({ open, onClose, po, targetStatus }: Props) {
   const [formValues, setFormValues] = useState<Record<string, string | File>>({})
   const [receiptDate, setReceiptDate] = useState("")
   const date = useActionDate("po-completion-date")
+  const [buyerError, setBuyerError] = useState("")
   const choicesForm = useForm<z.infer<typeof choicesSchema>>({ resolver: zodResolver(choicesSchema), defaultValues: { choices: {} } })
   const choices = useWatch({ control: choicesForm.control, name: "choices" })
   const { control, reset: resetFreight, setError: setFreightError } = useForm({
@@ -154,6 +155,7 @@ function StatusAdvanceModalSession({ open, onClose, po, targetStatus }: Props) {
     const when = targetStatus === "COMPLETED" ? date.read() : {}
     if (!when) return
     Object.assign(payload, when)
+    setBuyerError("")
     try {
       await updateMutation.mutateAsync({ id: po.id, data: payload })
       toast.success(`Status updated to ${targetStatus}`)
@@ -165,6 +167,7 @@ function StatusAdvanceModalSession({ open, onClose, po, targetStatus }: Props) {
       const apiError = err as ApiError
       const freightMessage = apiError.fieldErrors?.actual_shipping_fee
       if (freightMessage) setFreightError("actual_shipping_fee", { message: freightMessage })
+      else if (apiError.fieldErrors?.buying_entity_id) setBuyerError(apiError.fieldErrors.buying_entity_id)
       else toast.error(apiError.fieldErrors?.supplier_name ?? apiError.fieldErrors?.supplier_id ?? apiError.fieldErrors?.short_receipts ?? apiError.fieldErrors?.order_details ?? apiError.message)
     }
   }
@@ -265,6 +268,7 @@ function StatusAdvanceModalSession({ open, onClose, po, targetStatus }: Props) {
             <TransitionWarningsPanel groups={checkMutation.data?.warnings ?? []} />
           )}
           {targetStatus === "COMPLETED" && <WibDateTimeField {...date.field} />}
+          {buyerError && <p role="alert" className="text-sm text-destructive">{buyerError}</p>}
         </div>
 
         <DialogFooter>
