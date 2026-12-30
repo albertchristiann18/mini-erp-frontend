@@ -8,7 +8,8 @@ import { vi, it, expect, describe, beforeEach } from 'vitest'
 import React from 'react'
 import { usePurchaseOrderDetail } from '../../../hooks/purchasing/usePurchaseOrderDetail'
 import { toast } from '../../../lib/toast'
-import type { PurchaseOrder, ReplenishmentItem } from '../../../types/purchasing'
+import { normalizeError } from '../../../lib/errors'
+import type { PurchaseOrder, PurchaseOrderDetail, ReplenishmentItem } from '../../../types/purchasing'
 
 vi.mock('../../../lib/toast', () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
@@ -454,4 +455,25 @@ describe('liveCommissionFee', () => {
     const { result } = renderDetailHook(po)
     expect(result.current.liveCommissionFee).toBeNull()
   })
+})
+
+it('says why a receipt dated in a closed month was refused', async () => {
+  const po = makeBasePo({
+    status: 'DELIVERED',
+    editable_fields: { header: [], order_detail: ['received_qty'] },
+    order_details: [{ id: 'd1', variant_id: 'v1', ordered_qty: 5, received_qty: null } as PurchaseOrderDetail],
+  })
+  const { result, updateMutateAsync } = renderDetailHook(po)
+  updateMutateAsync.mockRejectedValueOnce(normalizeError({ response: { status: 409, data: { code: 'period_closed' } } }))
+  act(() => {
+    result.current.enterEditMode()
+    result.current.setDetailField('d1', 'received_qty', '5')
+    result.current.setReceiptDate('2026-01-15')
+  })
+  await act(async () => result.current.handleSave())
+  expect(updateMutateAsync).toHaveBeenCalledWith({
+    id: 'po-1',
+    data: { has_discount: false, order_details: [{ id: 'd1', received_qty: '5', received_date: '2026-01-15' }] },
+  })
+  expect(toast.error).toHaveBeenCalledWith('This date is in a closed month. Choose a date in an open month.')
 })

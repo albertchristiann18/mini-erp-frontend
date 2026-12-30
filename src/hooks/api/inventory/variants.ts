@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { getProductVariants, getProductVariantStocks, updateVariantPrice, saveVariants } from '../../../api/inventory'
+import { getAllPages, getProductVariants, getProductVariantStocks, updateVariantPrice, saveVariants } from '../../../api/inventory'
 import type { SaveVariantsPayload } from '../../../api/inventory'
 import { productKeys, productVariantKeys, variantSearchKeys, inventorySummaryKeys } from '../../../lib/inventoryKeys'
 
@@ -23,8 +23,8 @@ export const useVariantSearch = (
 
 export const useAllVariants = () =>
   useQuery({
-    queryKey: productVariantKeys.list({ page_size: 500, is_active: 'true' }),
-    queryFn: () => getProductVariants({ page_size: 500, is_active: 'true' }),
+    queryKey: productVariantKeys.list({ is_active: 'true' }),
+    queryFn: () => getAllPages(getProductVariants, { is_active: 'true' }),
   })
 
 // ─── Variant Price ────────────────────────────────────────────────────────────

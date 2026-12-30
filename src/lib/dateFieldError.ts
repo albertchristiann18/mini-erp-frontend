@@ -1,6 +1,4 @@
-import type { ApiError } from './errors'
-
-const CLOSED_MONTH = 'This date is in a closed month. Choose a date in an open month.'
+import { CLOSED_MONTH, type ApiError } from './errors'
 
 /** The text to show under an action's date field, or undefined when the failure is not about the date. */
 export function dateFieldError(error: ApiError, closedMonth = CLOSED_MONTH): string | undefined {

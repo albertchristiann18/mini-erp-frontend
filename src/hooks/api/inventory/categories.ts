@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { createCrudHooks } from '../createCrudHooks'
-import { getCategories, createCategory, updateCategory, deleteCategory, getMasterCategories } from '../../../api/inventory'
+import { getAllPages, getCategories, createCategory, updateCategory, deleteCategory, getMasterCategories } from '../../../api/inventory'
 import type { Category, PaginatedResponse } from '../../../types/inventory'
 import { categoryKeys, masterCategoryKeys } from '../../../lib/inventoryKeys'
 
@@ -22,7 +22,8 @@ const categoryHooks = createCrudHooks<Category, PaginatedResponse<Category>, unk
 export const useCategories = (params?: Record<string, string | number>) =>
   useQuery({
     queryKey: categoryKeys.list(params),
-    queryFn: () => getCategories(params),
+    // Only a paged screen names a page; pickers and filters need every category.
+    queryFn: () => params?.page ? getCategories(params) : getAllPages(getCategories, params),
     staleTime: STALE_REFERENCE,
   })
 export const useCreateCategory = categoryHooks.useCreate

@@ -29,7 +29,7 @@ export default function ProductsPage() {
   const [ordering, setOrdering] = useState<string>('')
   const [showBulkModal, setShowBulkModal] = useState(false)
 
-  const { data: categoriesData } = useCategories({ page_size: 100 })
+  const { data: categoriesData } = useCategories()
   const { data, isLoading } = useProducts(page, 20, search || undefined, categoryFilter || undefined, ordering || undefined)
   const totalPages = data ? Math.ceil(data.count / 20) : 1
 

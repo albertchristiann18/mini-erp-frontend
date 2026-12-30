@@ -933,3 +933,15 @@ describe("ORDERED transition — supplier list", () => {
     expect(toast.error).toHaveBeenCalledWith("Supplier not found.")
   })
 })
+
+it("says why an advance other than Completed was refused for a closed month", async () => {
+  mockCheckResult = { can_transition: true, target_status: "DELIVERED", missing_fields: [] }
+  mockUpdateMutateAsync.mockRejectedValueOnce(normalizeError({ response: { status: 409, data: { code: "period_closed" } } }))
+  const error = vi.spyOn(toast, "error")
+  renderModal(true, "DELIVERED")
+
+  await userEvent.click(screen.getByRole("button", { name: /confirm/i }))
+
+  expect(error).toHaveBeenCalledWith("This date is in a closed month. Choose a date in an open month.")
+  error.mockRestore()
+})

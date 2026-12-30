@@ -139,3 +139,26 @@ describe('normalizeError', () => {
     expect(normalizeError(axiosError).fieldErrors).toEqual({ items: 'A valid integer is required.' })
   })
 })
+
+describe('a refused list payload', () => {
+  it('names each refused item and field, skipping the items that passed', () => {
+    const data = [
+      {},
+      { description: ['Ensure this field has at least 25 characters.'], name: ['This field is required.'] },
+      { variants: [{}, { base_price: ['A valid number is required.'] }] },
+      { non_field_errors: ['Invalid data.'] },
+    ]
+    const result = normalizeError({ response: { status: 400, data } })
+
+    expect(serverMessage(result)).toBe(
+      'Item 2: description: Ensure this field has at least 25 characters. Item 2: name: This field is required. '
+      + 'Item 3: base_price: A valid number is required. Item 4: Invalid data.',
+    )
+  })
+})
+
+it('explains a refusal that carries only the closed-month code', () => {
+  expect(normalizeError({ response: { status: 409, data: { code: 'period_closed' } } })).toEqual({
+    status: 409, code: 'period_closed', message: 'This date is in a closed month. Choose a date in an open month.',
+  })
+})

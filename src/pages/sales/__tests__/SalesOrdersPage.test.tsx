@@ -9,6 +9,7 @@ import { useVariantSearch, useWarehouses } from '../../../hooks/api/inventory'
 import { authSession, idleMutation, queryError, queryLoading, queryPending, querySuccess } from '../../../test/queryHookFixtures'
 import { salesOrderFixture } from '../../../test/salesOrderFixture'
 import { normalizeError } from '../../../lib/errors'
+import { formatDate } from '../../../lib/utils'
 import SalesOrdersPage from '../SalesOrdersPage'
 
 vi.mock('../../../lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
@@ -810,4 +811,17 @@ it('shows the typed number under the generated one, and nothing extra when it is
     expect(cell.textContent).toBe(number)
     expect(cell.children).toHaveLength(0)
   }
+})
+
+it('dates an order by its sale date, not the day it was entered', () => {
+  const order = { ...salesOrderFixture, order_date: '2026-12-05T03:00:00Z', cdate: '2026-12-30T03:00:00Z' }
+  vi.mocked(useSalesOrders).mockReturnValue({
+    data: { results: [order], count: 1, next: null, previous: null },
+    isLoading: false, isError: false, error: null, refetch: vi.fn(),
+  } as never)
+  renderPage()
+
+  const row = screen.getByRole('row', { name: /ORD-001/ })
+  expect(row).toHaveTextContent(formatDate(order.order_date))
+  expect(row).not.toHaveTextContent(formatDate(order.cdate))
 })

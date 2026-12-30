@@ -10,7 +10,7 @@ import { Empty, Loading } from '../../components/ui/queryPrimitives'
 import { Plus, Pencil } from 'lucide-react'
 import type { Warehouse } from '../../types/inventory'
 
-const PAGE_SIZE = 100
+const PAGE_SIZE = 20
 
 export default function WarehousesPage() {
   const { user } = useAuth()

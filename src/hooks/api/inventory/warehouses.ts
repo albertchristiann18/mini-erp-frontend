@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { createCrudHooks } from '../createCrudHooks'
-import { getWarehouses, createWarehouse, updateWarehouse, deleteWarehouse } from '../../../api/inventory'
+import { getAllPages, getWarehouses, createWarehouse, updateWarehouse, deleteWarehouse } from '../../../api/inventory'
 import type { Warehouse, PaginatedResponse } from '../../../types/inventory'
 import { useAuth } from '../../../contexts/AuthContext'
 import { warehouseKeys } from '../../../lib/inventoryKeys'
@@ -20,12 +20,15 @@ const warehouseHooks = createCrudHooks<Warehouse, PaginatedResponse<Warehouse>, 
 })
 
 // staleTime override on useWarehouses — also needs auth company_id in key for cache isolation
-export function useWarehouses(page = 1, pageSize = 100, includeInactive = false) {
+export function useWarehouses(page?: number, pageSize = 20, includeInactive = false) {
   const { user } = useAuth()
-  const params = { page, page_size: pageSize, ...(includeInactive && { include_inactive: 'true' }) }
+  const params: Record<string, string | number> = {
+    ...(page && { page, page_size: pageSize }), ...(includeInactive && { include_inactive: 'true' }),
+  }
   return useQuery({
     queryKey: [...warehouseKeys.list(params), user?.company_id ?? null],
-    queryFn: () => getWarehouses(params),
+    // Pickers name no page and need every warehouse.
+    queryFn: () => page ? getWarehouses(params) : getAllPages(getWarehouses, params),
     staleTime: STALE_REFERENCE,
   })
 }
