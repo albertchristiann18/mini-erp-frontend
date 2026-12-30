@@ -22,7 +22,7 @@ vi.mock('../../../hooks/api/useRecap', () => ({ useFinanceScopeOptions: vi.fn() 
 
 const scopeOptions = {
   brands: [],
-  entities: [{ id: 'e1', name: 'North Seller', brand_id: 'b1' }, { id: 'e2', name: 'South Seller', brand_id: 'b1' }],
+  entities: [{ id: 'e1', name: 'North Seller', brand_id: 'b1', is_active: true }, { id: 'e2', name: 'South Seller', brand_id: 'b1', is_active: true }],
 }
 beforeEach(() => vi.mocked(useFinanceScopeOptions).mockReturnValue(querySuccess(scopeOptions)))
 

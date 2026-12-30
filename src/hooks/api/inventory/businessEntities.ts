@@ -1,25 +1,25 @@
-import { createCrudHooks } from '../createCrudHooks'
-import {
-  getBusinessEntities, createBusinessEntity, updateBusinessEntity, deleteBusinessEntity,
-} from '../../../api/inventory'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { useInvalidateEntityViews } from './useInvalidateEntityViews'
+import { getBusinessEntities, createBusinessEntity, updateBusinessEntity } from '../../../api/inventory'
 import type { BusinessEntity, PaginatedResponse } from '../../../types/inventory'
 import { businessEntityKeys } from '../../../lib/inventoryKeys'
+import type { ApiError } from '../../../lib/errors'
 
-// ─── Business Entities — createCrudHooks ─────────────────────────────────────
+export const useBusinessEntities = (params?: Record<string, string | number>) =>
+  useQuery<PaginatedResponse<BusinessEntity>, ApiError>({
+    queryKey: businessEntityKeys.list(params),
+    queryFn: () => getBusinessEntities(params),
+  })
 
-const businessEntityHooks = createCrudHooks<
-  BusinessEntity, PaginatedResponse<BusinessEntity>,
-  { name: string; is_active?: boolean },
-  Partial<{ name: string; is_active: boolean }>
->({
-  resource: 'business-entities',
-  list: (params) => getBusinessEntities(params as Record<string, string | number> | undefined),
-  create: (data) => createBusinessEntity(data),
-  update: ({ id, data }) => updateBusinessEntity(id, data),
-  remove: (id) => deleteBusinessEntity(id),
-  keys: businessEntityKeys,
-})
-export const useBusinessEntities = businessEntityHooks.useList
-export const useCreateBusinessEntity = businessEntityHooks.useCreate
-export const useUpdateBusinessEntity = businessEntityHooks.useUpdate
-export const useDeleteBusinessEntity = businessEntityHooks.useDelete
+export const useCreateBusinessEntity = () => {
+  const onSuccess = useInvalidateEntityViews()
+  return useMutation<BusinessEntity, ApiError, { name: string; brand_id: string }>({ mutationFn: createBusinessEntity, onSuccess })
+}
+
+export const useUpdateBusinessEntity = () => {
+  const onSuccess = useInvalidateEntityViews()
+  return useMutation<BusinessEntity, ApiError, { id: string; data: Partial<{ name: string; is_active: boolean }> }>({
+    mutationFn: ({ id, data }) => updateBusinessEntity(id, data),
+    onSuccess,
+  })
+}

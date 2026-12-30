@@ -1,168 +1,132 @@
 import { useState } from 'react'
-import { Search, Plus, Pencil } from 'lucide-react'
+import { Search, Plus } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
-import { useBusinessEntities, useCreateBusinessEntity, useUpdateBusinessEntity } from '../../hooks/api/inventory'
+import { useReturnFocus } from '../../hooks/inventory/useReturnFocus'
+import { useUrlSearch } from '../../hooks/inventory/useUrlSearch'
+import { useBusinessEntities, useUpdateBusinessEntity } from '../../hooks/api/inventory'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/ui/table'
 import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { Pagination } from '../../components/Pagination'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../../components/ui/dialog'
-import { Loading } from '../../components/ui/queryPrimitives'
+import { Empty, ErrorState, Loading } from '../../components/ui/queryPrimitives'
+import { serverMessage } from '../../lib/errors'
 import { toast } from '../../lib/toast'
 import type { BusinessEntity } from '../../types/inventory'
-import { serverMessage, type ApiError } from '../../lib/errors'
+import { BusinessEntityFormDialog } from './BusinessEntityFormDialog'
+import { SwitchOffDialog } from './SwitchOffDialog'
+
+// The dialog keeps its entity while it closes, so its text does not change on the way out.
+interface DialogState { open: boolean; entity?: BusinessEntity }
 
 export default function BusinessEntitiesPage() {
-  const { user } = useAuth()
-  const [page, setPage] = useState(1)
-  const [searchInput, setSearchInput] = useState('')
-  const [search, setSearch] = useState('')
-  const [showModal, setShowModal] = useState(false)
-  const [editing, setEditing] = useState<BusinessEntity | undefined>()
-  const [formName, setFormName] = useState('')
-  const [formActive, setFormActive] = useState(true)
+  const canWrite = useAuth().user?.role === 'admin'
+  const { search, page, input, setInput, submitSearch, goToPage } = useUrlSearch()
+  const [formDialog, setFormDialog] = useState<DialogState>({ open: false })
+  const [switchOff, setSwitchOff] = useState<DialogState>({ open: false })
 
-  const params: Record<string, string | number> = { page, page_size: 20 }
-  if (search) params.search = search
-  const { data, isLoading } = useBusinessEntities(params)
-  const createMutation = useCreateBusinessEntity()
-  const updateMutation = useUpdateBusinessEntity()
+  const { data, isLoading, isError, error, refetch } = useBusinessEntities(search ? { page, search } : { page })
+  const switchOn = useUpdateBusinessEntity()
   const totalPages = data ? Math.ceil(data.count / 20) : 1
 
-  const openCreate = () => {
-    setEditing(undefined)
-    setFormName('')
-    setFormActive(true)
-    setShowModal(true)
+  const { rememberOpener, returnFocus } = useReturnFocus()
+
+  const openForm = (button: HTMLElement, entity?: BusinessEntity) => {
+    rememberOpener(button)
+    setFormDialog({ open: true, entity })
   }
 
-  const openEdit = (be: BusinessEntity) => {
-    setEditing(be)
-    setFormName(be.name)
-    setFormActive(be.is_active)
-    setShowModal(true)
+  const toggle = (button: HTMLElement, entity: BusinessEntity) => {
+    rememberOpener(button)
+    if (entity.is_active) return setSwitchOff({ open: true, entity })
+    if (switchOn.isPending) return
+    switchOn.mutate({ id: entity.id, data: { is_active: true } }, {
+      onSuccess: () => toast.success('Business entity switched on'),
+      onError: err => toast.error(serverMessage(err, 'Failed to switch on business entity')),
+    })
   }
 
-  const handleSave = async () => {
-    if (!formName.trim()) return
-    try {
-      if (editing) {
-        await updateMutation.mutateAsync({
-          id: editing.id,
-          data: { name: formName.trim(), is_active: formActive },
-        })
-        toast.success('Business entity updated')
-      } else {
-        await createMutation.mutateAsync({ name: formName.trim(), is_active: formActive })
-        toast.success('Business entity created')
-      }
-      setShowModal(false)
-    } catch (err) {
-      toast.error(serverMessage(err as ApiError, 'Failed to save business entity'))
-    }
+  const renderList = () => {
+    if (isLoading) return <Loading />
+    if (isError) return <ErrorState error={error} onRetry={refetch} />
+    if (!data?.results.length) return <Empty message={search ? `No business entity matches "${search}"` : 'No business entities yet'} />
+    return (
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Name</TableHead>
+            <TableHead>Brand</TableHead>
+            <TableHead>Status</TableHead>
+            {canWrite && <TableHead><span className="sr-only">Actions</span></TableHead>}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {data.results.map(entity => (
+            <TableRow key={entity.id}>
+              <TableCell className="font-semibold text-foreground">{entity.name}</TableCell>
+              <TableCell className="text-muted-foreground">{entity.brand_name}</TableCell>
+              <TableCell>
+                <Badge variant={entity.is_active ? 'success' : 'secondary'}>{entity.is_active ? 'Active' : 'Inactive'}</Badge>
+              </TableCell>
+              {canWrite && (
+                <TableCell>
+                  <div className="flex justify-end gap-1">
+                    <Button variant="ghost" size="sm" aria-label={`Edit ${entity.name}`} onClick={e => openForm(e.currentTarget, entity)}>Edit</Button>
+                    {/* aria-disabled, not disabled: a disabled button drops keyboard focus. */}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="aria-disabled:opacity-50"
+                      aria-label={`${entity.is_active ? 'Switch off' : 'Switch on'} ${entity.name}`}
+                      aria-disabled={!entity.is_active && switchOn.isPending}
+                      onClick={e => toggle(e.currentTarget, entity)}
+                    >
+                      {entity.is_active ? 'Switch off' : 'Switch on'}
+                    </Button>
+                  </div>
+                </TableCell>
+              )}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    )
   }
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <div className="relative">
+      <div className="space-y-1">
+        <h2 className="text-2xl font-semibold">Business Entities</h2>
+        <p className="text-sm text-muted-foreground">Legal sellers (PT or CV). Each one belongs to a brand.</p>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <form
+          role="search"
+          className="flex min-w-0 flex-wrap items-center gap-2"
+          onSubmit={e => { e.preventDefault(); submitSearch() }}
+        >
+          <div className="relative w-full sm:w-60">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
-              className="w-60 pl-8 h-8 text-sm"
+              className="pl-8 h-8 text-sm"
+              aria-label="Search business entities"
               placeholder="Search business entities..."
-              value={searchInput}
-              onChange={e => setSearchInput(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter') setSearch(searchInput) }}
+              value={input}
+              onChange={e => setInput(e.target.value)}
             />
           </div>
-          <Button variant="outline" size="sm" onClick={() => setSearch(searchInput)}>
-            Search
-          </Button>
-        </div>
-        <span className="text-sm text-muted-foreground">{data?.count ?? 0} business entities</span>
-        {user?.is_staff && (
-          <Button size="sm" onClick={openCreate}>
-            <Plus className="h-4 w-4 mr-1" /> New Business Entity
+          <Button type="submit" variant="outline" size="sm">Search</Button>
+        </form>
+        {canWrite && (
+          <Button size="sm" className="h-auto min-h-8 py-1" onClick={e => openForm(e.currentTarget)}>
+            <Plus className="h-4 w-4 mr-1 shrink-0" /> New Business Entity
           </Button>
         )}
       </div>
-      <div className="rounded-lg border bg-card">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Status</TableHead>
-              {user?.is_staff && <TableHead className="w-24" />}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {isLoading ? (
-              <TableRow><TableCell colSpan={3}><Loading /></TableCell></TableRow>
-            ) : data?.results.length === 0 ? (
-              <TableRow><TableCell colSpan={3} className="text-center text-muted-foreground">No business entities yet</TableCell></TableRow>
-            ) : data?.results.map(be => (
-              <TableRow key={be.id}>
-                <TableCell className="font-medium">{be.name}</TableCell>
-                <TableCell>
-                  <Badge variant={be.is_active ? 'success' : 'secondary'}>
-                    {be.is_active ? 'Active' : 'Inactive'}
-                  </Badge>
-                </TableCell>
-                {user?.is_staff && (
-                  <TableCell>
-                    <div className="flex items-center gap-1">
-                      <Button variant="ghost" size="icon" onClick={() => openEdit(be)}>
-                        <Pencil className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="text-xs"
-                        onClick={async () => {
-                          try {
-                            await updateMutation.mutateAsync({ id: be.id, data: { is_active: !be.is_active } })
-                            toast.success(be.is_active ? 'Business entity deactivated' : 'Business entity activated')
-                          } catch (err) {
-                            toast.error(serverMessage(err as ApiError, 'Failed to update business entity'))
-                          }
-                        }}
-                      >
-                        {be.is_active ? 'Deactivate' : 'Activate'}
-                      </Button>
-                    </div>
-                  </TableCell>
-                )}
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
-      <Pagination page={page} totalPages={totalPages} onPageChange={setPage} isLoading={isLoading} />
-      <Dialog open={showModal} onOpenChange={(o) => { if (!o) setShowModal(false) }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{editing ? 'Edit Business Entity' : 'New Business Entity'}</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Name <span className="text-destructive">*</span></label>
-              <Input value={formName} onChange={e => setFormName(e.target.value)} placeholder="Business entity name" />
-            </div>
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={formActive} onChange={e => setFormActive(e.target.checked)} className="rounded" />
-              Active
-            </label>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowModal(false)}>Cancel</Button>
-            <Button onClick={handleSave} disabled={!formName.trim() || createMutation.isPending || updateMutation.isPending}>
-              {createMutation.isPending || updateMutation.isPending ? 'Saving...' : editing ? 'Update' : 'Create'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <div className="rounded-lg border bg-card">{renderList()}</div>
+      <Pagination page={page} totalPages={totalPages} onPageChange={goToPage} isLoading={isLoading} />
+      <BusinessEntityFormDialog {...formDialog} returnFocus={returnFocus} onClose={() => setFormDialog(current => ({ ...current, open: false }))} />
+      <SwitchOffDialog {...switchOff} returnFocus={returnFocus} onClose={() => setSwitchOff(current => ({ ...current, open: false }))} />
     </div>
   )
 }

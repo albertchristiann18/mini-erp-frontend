@@ -1,10 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
-import {
-  useBusinessEntities, useCreateBusinessEntity, useDeleteBusinessEntity,
-  useUpdateBusinessEntity,
-} from '../../../hooks/api/inventory/businessEntities'
+import { useBrands, useCreateBrand, useUpdateBrand } from '../../../hooks/api/inventory/brands'
 import { useCategories, useCreateCategory, useDeleteCategory, useUpdateCategory } from '../../../hooks/api/inventory/categories'
 import {
   useDeleteDimensionImage, useDeleteProductPhoto, useDeleteVariantPhoto, useReorderProductPhotos,
@@ -179,53 +176,46 @@ describe('inventory API hooks', () => {
     expect(queries).toEqual(['product-4', 'product-4', 'product-4', 'product-4'])
   })
 
-  it('reloads the searched entity list after creating, renaming, and removing a store', async () => {
-    const entity = { id: 'entity-3', name: 'Travel Store', is_active: true }
-    const renamed = { ...entity, name: 'Travel Outlet' }
-    let entities: typeof entity[] = []
+  it('reloads the searched brand list after creating and renaming a brand', async () => {
+    const brand = { id: 'brand-3', name: 'Travel Store', is_active: true }
+    const renamed = { ...brand, name: 'Travel Outlet' }
+    let brands: typeof brand[] = []
     const queries: (string | null)[] = []
     const bodies: unknown[] = []
     const endpoint = `${apiBaseUrl}/business-entities/`
     server.use(
       http.get(endpoint, ({ request }) => {
         queries.push(new URL(request.url).searchParams.get('search'))
-        return HttpResponse.json(pageOf(entities))
+        return HttpResponse.json(pageOf(brands))
       }),
       http.post(endpoint, async ({ request }) => {
         bodies.push(await request.json())
-        entities = [entity]
-        return HttpResponse.json(entity, { status: 201 })
+        brands = [brand]
+        return HttpResponse.json(brand, { status: 201 })
       }),
-      http.patch(`${endpoint}entity-3/`, async ({ request }) => {
+      http.patch(`${endpoint}brand-3/`, async ({ request }) => {
         bodies.push(await request.json())
-        entities = [renamed]
+        brands = [renamed]
         return HttpResponse.json(renamed)
-      }),
-      http.delete(`${endpoint}entity-3/`, () => {
-        entities = []
-        return new HttpResponse(null, { status: 204 })
       }),
     )
     const { result } = renderHook(() => ({
-      entities: useBusinessEntities({ search: 'Travel' }),
-      create: useCreateBusinessEntity(),
-      update: useUpdateBusinessEntity(),
-      remove: useDeleteBusinessEntity(),
+      brands: useBrands({ search: 'Travel' }),
+      create: useCreateBrand(),
+      update: useUpdateBrand(),
     }), { wrapper: createQueryWrapper() })
 
-    await waitFor(() => expect(result.current.entities.data?.results).toEqual([]))
+    await waitFor(() => expect(result.current.brands.data?.results).toEqual([]))
     await act(async () => {
       await result.current.create.mutateAsync({ name: 'Travel Store' })
     })
-    await waitFor(() => expect(result.current.entities.data?.results).toEqual([entity]))
+    await waitFor(() => expect(result.current.brands.data?.results).toEqual([brand]))
     await act(async () => {
-      await result.current.update.mutateAsync({ id: 'entity-3', data: { name: 'Travel Outlet' } })
+      await result.current.update.mutateAsync({ id: 'brand-3', data: { name: 'Travel Outlet' } })
     })
-    await waitFor(() => expect(result.current.entities.data?.results).toEqual([renamed]))
-    await act(async () => { await result.current.remove.mutateAsync('entity-3') })
-    await waitFor(() => expect(result.current.entities.data?.results).toEqual([]))
+    await waitFor(() => expect(result.current.brands.data?.results).toEqual([renamed]))
     expect(bodies).toEqual([{ name: 'Travel Store' }, { name: 'Travel Outlet' }])
-    expect(queries).toEqual(['Travel', 'Travel', 'Travel', 'Travel'])
+    expect(queries).toEqual(['Travel', 'Travel', 'Travel'])
   })
 
   it('refreshes a filtered category list after creating, renaming, and deleting a category', async () => {

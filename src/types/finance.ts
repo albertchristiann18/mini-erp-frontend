@@ -90,6 +90,7 @@ export type FinanceScope = 'company' | `brand:${string}` | `entity:${string}`
 interface FinanceScopeOption {
   id: string
   name: string
+  is_active: boolean
 }
 
 export interface FinanceScopeOptions {
