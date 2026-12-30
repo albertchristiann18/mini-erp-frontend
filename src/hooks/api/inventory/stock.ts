@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import type { ApiError } from '../../../lib/errors'
 import {
-  getProductVariantStocks, getStockMovements, getStockClosingReport, adjustStock, getAvgSales, getInventorySummary,
+  getAllPages, getProductVariantStocks, getStockMovements, getStockClosingReport, adjustStock, getAvgSales, getInventorySummary,
 } from '../../../api/inventory'
 import type { BulkUpdateResult } from '../../../api/inventory'
 import type { InventorySummaryResponse, StockClosingRow } from '../../../types/inventory'
@@ -24,11 +24,11 @@ export const useProductVariantStocks = (params: Record<string, string | number> 
 /**
  * Imperative variant-stock search hook.
  * Used by pages (BulkStockUpdatePage) that search on user action rather than on mount.
- * Returns a `search` function that resolves with paginated results.
+ * Returns a `search` function that resolves with every match, across all server pages.
  */
 export const useSearchVariantStocks = () =>
   useMutation({
-    mutationFn: (params: Record<string, string | number>) => getProductVariantStocks(params),
+    mutationFn: (params: Record<string, string | number>) => getAllPages(getProductVariantStocks, params),
   })
 
 // ─── Stock Movements ──────────────────────────────────────────────────────────

@@ -190,3 +190,31 @@ it('says the search failed instead of reporting no variants', async () => {
   await user.click(screen.getByRole('button', { name: 'Retry' }))
   expect(refetch).toHaveBeenCalledOnce()
 })
+
+it('places the list below its trigger inside a scrolled dialog', async () => {
+  mockUseVariantSearch.mockReturnValue(querySuccess({ results: [], count: 0, next: null, previous: null }))
+  render(<div role="dialog" aria-label="Order"><VariantSearchSelect value="" onSelect={vi.fn()} /></div>)
+  const dialog = screen.getByRole('dialog', { name: 'Order' })
+  dialog.scrollTop = 120
+  dialog.scrollLeft = 30
+
+  await userEvent.click(screen.getByRole('button', { name: 'Select variant' }))
+
+  // jsdom has no layout: every rect is 0, so only the scroll offsets and the 4px gap remain.
+  expect(screen.getByRole('dialog', { name: 'Choose variant' })).toHaveStyle({ top: '124px', left: '30px' })
+})
+
+it('keeps the list inside the right edge of the dialog', async () => {
+  mockUseVariantSearch.mockReturnValue(querySuccess({ results: [], count: 0, next: null, previous: null }))
+  render(<div role="dialog" aria-label="Order"><VariantSearchSelect value="" onSelect={vi.fn()} /></div>)
+  const dialog = screen.getByRole('dialog', { name: 'Order' })
+  Object.defineProperty(dialog, 'clientWidth', { value: 500 })
+  dialog.scrollLeft = 30
+  const trigger = screen.getByRole('button', { name: 'Select variant' })
+  vi.spyOn(trigger.parentElement!, 'getBoundingClientRect').mockReturnValue({ left: 400, bottom: 28, width: 100 } as DOMRect)
+
+  await userEvent.click(trigger)
+
+  // 500 wide dialog minus the 288 list, plus the scrolled distance.
+  expect(screen.getByRole('dialog', { name: 'Choose variant' })).toHaveStyle({ left: '242px' })
+})

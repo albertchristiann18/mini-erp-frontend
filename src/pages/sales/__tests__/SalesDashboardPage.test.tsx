@@ -327,3 +327,29 @@ it('shows the typed number under the generated one in the order list', () => {
 
   expect(screen.getByText('MP-2001').closest('td')).toHaveTextContent('ORD-001')
 })
+
+it('keeps SKU performance loading while the variants are still being read', async () => {
+  serveOrders([])
+  vi.mocked(useAvgSales).mockReturnValue(hookResult(null))
+  vi.mocked(useAllVariants).mockReturnValue(queryLoading())
+  renderPage()
+  await userEvent.click(screen.getByRole('tab', { name: 'SKU Performance' }))
+
+  expect(screen.queryByText('No SKU data available.')).not.toBeInTheDocument()
+})
+
+it('offers a retry, not an empty report, when the variants cannot be read', async () => {
+  const retry = vi.fn()
+  const unavailable = { name: 'ApiError', status: 503, message: 'Variants unavailable' } satisfies ApiError & Error
+  serveOrders([])
+  vi.mocked(useAvgSales).mockReturnValue(hookResult(null))
+  vi.mocked(useAllVariants).mockReturnValue(queryError(unavailable, retry))
+  renderPage()
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('tab', { name: 'SKU Performance' }))
+
+  expect(screen.getByRole('alert')).toHaveTextContent('Variants unavailable')
+  expect(screen.queryByText('No SKU data available.')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(retry).toHaveBeenCalledOnce()
+})

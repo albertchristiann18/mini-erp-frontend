@@ -53,7 +53,7 @@ export default function BulkStockUpdatePage() {
       return
     }
     try {
-      const res = await searchMutation.mutateAsync({ search: q, page_size: 50 })
+      const res = await searchMutation.mutateAsync({ search: q })
       setSearchResults(res.results)
       setHasSearched(true)
     } catch {

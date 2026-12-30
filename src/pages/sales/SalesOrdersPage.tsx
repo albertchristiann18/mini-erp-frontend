@@ -74,7 +74,7 @@ export default function SalesOrdersPage() {
         <TableCell><Badge variant={statusVariant[so.status]}>{so.status}</Badge></TableCell>
         <TableCell className="text-right">{formatIDR(so.net_revenue)}</TableCell>
         <TableCell className="text-right">{formatIDR(so.gross_profit)}</TableCell>
-        <TableCell className="text-muted-foreground text-xs">{formatDate(so.cdate)}</TableCell>
+        <TableCell className="text-muted-foreground text-xs">{formatDate(so.order_date)}</TableCell>
         {user?.is_staff && (
           <TableCell>
             <div className="flex items-center gap-1">

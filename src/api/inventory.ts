@@ -5,6 +5,19 @@ import type { AvgSalesResult, Product, ProductVariant, ProductVariantStock, Ware
 export const getCategories = (params?: Record<string, string | number>): Promise<PaginatedResponse<Category>> =>
   http.get<PaginatedResponse<Category>>('/category/', { params })
 
+/** Follows `next` to the last page, for lists that must be complete: these endpoints ignore page_size. */
+export async function getAllPages<T>(
+  getPage: (params: Record<string, string | number>) => Promise<PaginatedResponse<T>>,
+  params?: Record<string, string | number>,
+): Promise<PaginatedResponse<T>> {
+  const results: T[] = []
+  for (let page = 1; ; page += 1) {
+    const response = await getPage({ ...params, page })
+    results.push(...response.results)
+    if (!response.next) return { ...response, results }
+  }
+}
+
 export const createCategory = (data: unknown): Promise<Category> =>
   http.post<Category>('/category/', data)
 
@@ -116,10 +129,19 @@ export interface BulkUpdateResult {
 export const adjustStock = (updates: StockAdjustment[]): Promise<BulkUpdateResult> =>
   http.post<BulkUpdateResult>('/inventory/adjust-costed/', updates)
 
-export const getAvgSales = (variantIds: string[], days: number): Promise<AvgSalesResult> =>
-  http.get<AvgSalesResult>('/avg-sales/', {
-    params: { variant_ids: variantIds.join(','), days },
-  })
+// The ids travel in the address, which servers limit to a few thousand characters.
+const AVG_SALES_BATCH = 100
+
+export const getAvgSales = async (variantIds: string[], days: number): Promise<AvgSalesResult> => {
+  const requests: Promise<AvgSalesResult>[] = []
+  for (let start = 0; start < variantIds.length; start += AVG_SALES_BATCH) {
+    requests.push(http.get<AvgSalesResult>('/avg-sales/', {
+      params: { variant_ids: variantIds.slice(start, start + AVG_SALES_BATCH).join(','), days },
+    }))
+  }
+  const batches = await Promise.all(requests)
+  return { ...batches[0], results: batches.flatMap(batch => batch.results) }
+}
 
 export const getInventorySummary = (): Promise<InventorySummaryResponse> =>
   http.get<InventorySummaryResponse>('/inventory-summary/')

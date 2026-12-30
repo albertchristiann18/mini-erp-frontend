@@ -16,12 +16,21 @@ export interface ApiError {
 }
 
 const UNEXPECTED_ERROR = 'An unexpected error occurred.'
+export const CLOSED_MONTH = 'This date is in a closed month. Choose a date in an open month.'
 
 // Nested serializer errors (e.g. one list row) arrive as objects; passed rows are {}.
 function firstMessage(value: unknown): string | undefined {
   if (typeof value === 'string') return value || undefined
   if (!value || typeof value !== 'object') return undefined
   return Object.values(value).map(firstMessage).find(Boolean)
+}
+
+// Every reason in one refused list item, each with its field name.
+function itemReasons(value: unknown, field = ''): string[] {
+  if (typeof value === 'string') return value ? [field ? `${field}: ${value}` : value] : []
+  if (!value || typeof value !== 'object') return []
+  return Object.entries(value).flatMap(([key, child]) =>
+    itemReasons(child, /^\d+$/.test(key) || key === 'non_field_errors' ? field : key))
 }
 
 /**
@@ -32,6 +41,7 @@ function firstMessage(value: unknown): string | undefined {
  *   - { field: [msgs] | string }    → fieldErrors + "Validation failed." message
  *   - { error: string }             → message = error (also kept in fieldErrors.error)
  *   - { non_field_errors: [msgs] }  → message = first error
+ *   - [ {}, { field: [msgs] } ]     → message = "Item 2: field: msg" for a refused list payload
  *   - network/timeout (no response) → status 0, friendly message
  */
 export function normalizeError(error: unknown): ApiError {
@@ -58,6 +68,11 @@ export function normalizeError(error: unknown): ApiError {
 
   if (!data || typeof data !== 'object') {
     return { status, message: UNEXPECTED_ERROR }
+  }
+
+  if (Array.isArray(data) && data.every(row => row && typeof row === 'object')) {
+    const reasons = data.flatMap((row, index) => itemReasons(row).map(reason => `Item ${index + 1}: ${reason}`))
+    if (reasons.length) return { status, message: reasons.join(' ') }
   }
 
   const body = data as Record<string, unknown>
@@ -93,7 +108,8 @@ export function normalizeError(error: unknown): ApiError {
     return { status, message, fieldErrors, body, ...code }
   }
 
-  return { status, message: UNEXPECTED_ERROR, ...code }
+  const message = body.code === 'period_closed' ? CLOSED_MONTH : UNEXPECTED_ERROR
+  return { status, message, ...code }
 }
 
 /** The server's own words: field messages when DRF sent them, else the top-level message. */

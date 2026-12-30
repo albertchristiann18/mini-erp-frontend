@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { expect, it, vi } from 'vitest'
@@ -26,7 +26,7 @@ it('rejects malformed input before importing a JSON array and displays row error
   await user.click(input)
   await user.paste('[broken')
   await user.click(submit)
-  expect(toast.error).toHaveBeenCalledWith('Invalid JSON or failed to create')
+  expect(toast.error).toHaveBeenCalledWith('Invalid JSON')
 
   await user.clear(input)
   await user.click(input)
@@ -51,4 +51,25 @@ it('rejects malformed input before importing a JSON array and displays row error
   view.rerender(<BulkProductModal open onClose={close} />)
   expect(screen.getByRole('textbox')).toHaveValue('')
   expect(screen.queryByText('Created: 1')).not.toBeInTheDocument()
+})
+
+it.each([
+  [[{}, { description: ['Ensure this field has at least 25 characters.'] }], 'Item 2: description: Ensure this field has at least 25 characters.'],
+  [{ error: 'SKU BAG-01 is already used.' }, 'SKU BAG-01 is already used.'],
+])('shows why the server refused the import', async (body, reason) => {
+  const user = userEvent.setup()
+  server.use(http.post(`${apiBaseUrl}/product/bulk_create/`, () => HttpResponse.json(body, { status: 400 })))
+  render(<BulkProductModal open onClose={vi.fn()} />, { wrapper: createQueryWrapper() })
+
+  await user.click(screen.getByRole('textbox'))
+  await user.paste('[{}]')
+  await user.click(screen.getByRole('button', { name: 'Import' }))
+
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith(reason))
+})
+
+it('shows an example that can be pasted as it is', () => {
+  render(<BulkProductModal open onClose={vi.fn()} />, { wrapper: createQueryWrapper() })
+  const [example] = JSON.parse(screen.getByRole('textbox').getAttribute('placeholder')!)
+  expect(example.description.length).toBeGreaterThanOrEqual(25)
 })

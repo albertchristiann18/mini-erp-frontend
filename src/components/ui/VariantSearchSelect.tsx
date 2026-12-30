@@ -131,10 +131,13 @@ export function VariantSearchSelect({ value, selectedLabel: externalSelectedLabe
             setPortalTarget(dialog)
             if (dialog) {
               const dialogRect = dialog.getBoundingClientRect()
+              const width = Math.max(rect.width, 288)
               setDropdownPos({
-                top: rect.bottom - dialogRect.top + 4,
-                left: rect.left - dialogRect.left,
-                width: Math.max(rect.width, 288),
+                // An absolute child scrolls with the dialog, so the scrolled distance counts.
+                top: rect.bottom - dialogRect.top + dialog.scrollTop + 4,
+                // Clamped so the list does not run past the dialog's right edge.
+                left: Math.max(0, Math.min(rect.left - dialogRect.left, dialog.clientWidth - width)) + dialog.scrollLeft,
+                width,
               })
             } else {
               setDropdownPos({ top: rect.bottom + 4, left: rect.left, width: Math.max(rect.width, 288) })

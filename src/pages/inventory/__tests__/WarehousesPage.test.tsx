@@ -236,10 +236,28 @@ it('lists inactive warehouses on the page', async () => {
 })
 
 it('offers no further page while every warehouse fits on the first', async () => {
-  server.use(http.get(endpoint, () => HttpResponse.json({ count: 45, results: [main], next: null, previous: null })))
+  server.use(http.get(endpoint, () => HttpResponse.json({ count: 20, results: [main], next: null, previous: null })))
   renderPage()
 
   expect(await screen.findByRole('cell', { name: 'Main Warehouse' })).toBeInTheDocument()
-  expect(screen.getByText('45 warehouses')).toBeInTheDocument()
+  expect(screen.getByText('20 warehouses')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument()
+})
+
+it('gives pickers every warehouse, beyond the first server page', async () => {
+  server.use(http.get(endpoint, ({ request }) => {
+    const first = new URL(request.url).searchParams.get('page') === '1'
+    return HttpResponse.json({
+      count: 2, results: [{ ...main, id: first ? 'w1' : 'w21' }],
+      next: first ? `${endpoint}?page=2` : null, previous: null,
+    })
+  }))
+  const { result } = renderHook(() => useWarehouses(), { wrapper: createAuthQueryWrapper() })
+  await waitFor(() => expect(result.current.data?.results.map(w => w.id)).toEqual(['w1', 'w21']))
+})
+
+it('offers a further page once warehouses exceed the server page of 20', async () => {
+  server.use(http.get(endpoint, () => HttpResponse.json({ count: 21, results: [main], next: `${endpoint}?page=2`, previous: null })))
+  renderPage()
+  expect(await screen.findByRole('button', { name: 'Next' })).toBeInTheDocument()
 })

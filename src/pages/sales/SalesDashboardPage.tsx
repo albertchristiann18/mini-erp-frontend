@@ -46,7 +46,7 @@ export default function SalesDashboardPage() {
   const { data: listData, isLoading: listLoading, isError: listError, error: listErrorVal, refetch: listRefetch } = useSalesOrdersFiltered(listParams)
   const totalPages = listData ? Math.ceil(listData.count / 20) : 1
 
-  const { data: variantsData } = useAllVariants()
+  const { data: variantsData, isLoading: variantsLoading, isError: variantsError, error: variantsErrorVal, refetch: variantsRefetch } = useAllVariants()
   const variantIds = useMemo(
     () => (variantsData?.results ?? []).map(v => v.id),
     [variantsData]
@@ -59,18 +59,21 @@ export default function SalesDashboardPage() {
   }, [avgSalesData])
 
   function renderSkuTableBody() {
-    if (avgLoading) {
+    if (variantsLoading || avgLoading) {
       return (
         <TableRow>
           <TableCell colSpan={4}><Loading /></TableCell>
         </TableRow>
       )
     }
-    if (avgError) {
+    if (variantsError || avgError) {
       return (
         <TableRow>
           <TableCell colSpan={4}>
-            <ErrorState error={avgErrorVal as unknown as ApiError} onRetry={avgRefetch} />
+            <ErrorState
+              error={(variantsError ? variantsErrorVal : avgErrorVal) as unknown as ApiError}
+              onRetry={variantsError ? variantsRefetch : avgRefetch}
+            />
           </TableCell>
         </TableRow>
       )

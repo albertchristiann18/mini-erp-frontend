@@ -486,7 +486,7 @@ describe('inventory API hooks', () => {
       const params = new URL(request.url).searchParams
       const rows = []
       if (params.get('page') === '3' && params.get('page_size') === '12') rows.push({ id: 'variant-25' })
-      if (params.get('is_active') === 'true' && params.get('page_size') === '500') rows.push({ id: 'variant-active' })
+      if (params.get('is_active') === 'true') rows.push({ id: 'variant-active' })
       if (params.get('search') === 'shirt' && params.get('supplier_id') === 'supplier-1' && params.get('page_size') === '5') {
         rows.push({ id: 'variant-supplier' })
       }
@@ -573,5 +573,61 @@ describe('inventory API hooks', () => {
       })).resolves.toMatchObject({ product_id: 'product-new', created: 1 })
     })
     expect(optionsByProduct).toEqual({ 'product-existing': redOptions, 'product-new': smallOptions })
+  })
+})
+
+describe('lists longer than one server page', () => {
+  /** Serves `rows` 20 at a time, ignoring page_size as the server does. */
+  function paged(path: string, rows: { id: string }[], asked: URLSearchParams[] = []) {
+    server.use(http.get(`${apiBaseUrl}${path}`, ({ request }) => {
+      const params = new URL(request.url).searchParams
+      asked.push(params)
+      const page = Number(params.get('page') ?? 1)
+      return HttpResponse.json({
+        count: rows.length, previous: null, results: rows.slice((page - 1) * 20, page * 20),
+        next: page * 20 < rows.length ? `${apiBaseUrl}${path}?page=${page + 1}` : null,
+      })
+    }))
+    return asked
+  }
+  const rows = Array.from({ length: 45 }, (_, index) => ({ id: `row-${index}` }))
+
+  it('shows every active variant', async () => {
+    const asked = paged('/product-variants/', rows)
+    const { result } = renderHook(() => useAllVariants(), { wrapper: createQueryWrapper() })
+    await waitFor(() => expect(result.current.data?.results).toEqual(rows))
+    expect(asked.map(params => params.get('is_active'))).toEqual(['true', 'true', 'true'])
+  })
+
+  it('shows every category, but only the asked page to a paged screen', async () => {
+    paged('/category/', rows)
+    const { result } = renderHook(() => ({
+      all: useCategories(), paged: useCategories({ page: 2 }),
+    }), { wrapper: createQueryWrapper() })
+    await waitFor(() => expect(result.current.all.data?.results).toEqual(rows))
+    await waitFor(() => expect(result.current.paged.data?.results).toEqual(rows.slice(20, 40)))
+  })
+
+  it('finds every variant matching a stock search', async () => {
+    const asked = paged('/product-variants/', rows)
+    const { result } = renderHook(() => useSearchVariantStocks(), { wrapper: createQueryWrapper() })
+    await act(async () => {
+      expect((await result.current.mutateAsync({ search: 'shirt' })).results).toEqual(rows)
+    })
+    expect(asked.map(params => params.get('search'))).toEqual(['shirt', 'shirt', 'shirt'])
+  })
+
+  it('asks for the average sales of many variants in batches and merges them', async () => {
+    const batches: number[] = []
+    server.use(http.get(`${apiBaseUrl}/avg-sales/`, ({ request }) => {
+      const ids = new URL(request.url).searchParams.get('variant_ids')!.split(',')
+      batches.push(ids.length)
+      return HttpResponse.json({ days: 7, date_from: '2026-01-01', results: ids.map(id => ({ variant_id: id })) })
+    }))
+    const ids = Array.from({ length: 250 }, (_, index) => `variant-${index}`)
+    const { result } = renderHook(() => useAvgSales(ids, 7), { wrapper: createQueryWrapper() })
+    await waitFor(() => expect(result.current.data?.results.map(row => row.variant_id)).toEqual(ids))
+    expect(result.current.data?.date_from).toBe('2026-01-01')
+    expect(batches).toEqual([100, 100, 50])
   })
 })

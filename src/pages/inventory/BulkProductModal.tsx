@@ -4,6 +4,7 @@ import { Textarea } from '../../components/ui/textarea'
 import { Button } from '../../components/ui/button'
 import { useBulkCreateProducts } from '../../hooks/api/inventory'
 import { toast } from '../../lib/toast'
+import { serverMessage, type ApiError } from '../../lib/errors'
 
 interface Props {
   open: boolean
@@ -22,8 +23,14 @@ export function BulkProductModal({ open, onClose }: Props) {
   }
 
   const handleSubmit = async () => {
+    let data: unknown
     try {
-      const data = JSON.parse(jsonInput)
+      data = JSON.parse(jsonInput)
+    } catch {
+      toast.error('Invalid JSON')
+      return
+    }
+    try {
       if (!Array.isArray(data)) {
         toast.error('Input must be a JSON array')
         return
@@ -31,8 +38,8 @@ export function BulkProductModal({ open, onClose }: Props) {
       const res = await bulkMutation.mutateAsync(data)
       setResult({ created: res.created ?? 0, errors: res.errors ?? [] })
       toast.success(`Created ${res.created ?? 0} products`)
-    } catch {
-      toast.error('Invalid JSON or failed to create')
+    } catch (error) {
+      toast.error(serverMessage(error as ApiError, 'Failed to create products'))
     }
   }
 
@@ -54,8 +61,8 @@ export function BulkProductModal({ open, onClose }: Props) {
     "name": "Product 1",
     "sku": "SKU001",
     "category_id": "...",
-    "description": "Description here",
-    "variants": [...]
+    "description": "A description of at least 25 characters",
+    "variants": []
   }
 ]'
             className="min-h-[200px] font-mono text-xs"
