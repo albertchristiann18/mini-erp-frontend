@@ -102,6 +102,15 @@ it('lists history in server order with status, user, WIB time, reason and affect
   expect(time).toHaveAttribute('datetime', '2026-02-28T17:30:00Z')
 })
 
+it('lets a keyboard user reach the history list to scroll it', async () => {
+  server.use(http.get(`${apiBaseUrl}/finance/periods/history/`, () => HttpResponse.json({ history: rows, later_closed_periods: [] })))
+  renderPage()
+  const dialog = await openHistory()
+  const list = await dialog.findByRole('list', { name: 'History' })
+  await userEvent.tab()
+  expect(list).toHaveFocus()
+})
+
 it('shows a history error and recovers on retry', async () => {
   let fail = true
   server.use(http.get(`${apiBaseUrl}/finance/periods/history/`, () => fail

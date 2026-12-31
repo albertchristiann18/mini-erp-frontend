@@ -49,7 +49,7 @@ export function FinancePeriodReopenDialog({ entity, period, onClose }: FinancePe
 
   return (
     <Dialog open onOpenChange={open => { if (!open && !isSubmitting) onClose() }}>
-      <DialogContent aria-describedby={undefined} className="max-h-[90vh] overflow-y-auto">
+      <DialogContent aria-describedby={undefined}>
         <DialogHeader><DialogTitle>Reopen period</DialogTitle></DialogHeader>
         <form className="grid gap-3" onSubmit={handleSubmit(save)}>
           {checking && <Loading className="py-3" />}

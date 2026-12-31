@@ -174,7 +174,7 @@ function StatusAdvanceModalSession({ open, onClose, po, targetStatus }: Props) {
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+      <DialogContent className="max-w-lg max-h-[85vh]">
         <DialogHeader>
           <DialogTitle>Advance to {targetStatus}</DialogTitle>
         </DialogHeader>

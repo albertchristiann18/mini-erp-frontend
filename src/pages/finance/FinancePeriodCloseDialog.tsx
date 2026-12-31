@@ -192,7 +192,7 @@ export function FinancePeriodCloseDialog({ scope, period, cutoff, onClose }: Fin
   const accountsReady = !!accounts.data && !accounts.isError && !accounts.isFetching && !missingAccount && !check.isError
   return (
     <Dialog open onOpenChange={open => { if (!open && !busy) onClose() }}>
-      <DialogContent aria-describedby={undefined} className="max-h-[90vh] overflow-y-auto">
+      <DialogContent aria-describedby={undefined}>
         <DialogHeader><DialogTitle>Close period</DialogTitle></DialogHeader>
         {check.isLoading && <Loading />}
         {check.isError && !check.data && <ErrorState error={check.error} onRetry={check.refetch} />}

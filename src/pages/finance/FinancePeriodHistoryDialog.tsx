@@ -21,11 +21,12 @@ export function FinancePeriodHistoryDialog({ scope, period, onClose }: FinancePe
   const query = useFinancePeriodHistory(scope, period)
   return (
     <Dialog open onOpenChange={open => { if (!open) onClose() }}>
-      <DialogContent aria-describedby={undefined} className="max-h-[90vh] overflow-y-auto">
+      <DialogContent aria-describedby={undefined}>
         <DialogHeader><DialogTitle>Period history</DialogTitle></DialogHeader>
         <QueryState query={query}>
           {({ history }) => history.length === 0 ? <Empty message="No history yet" /> : (
-            <ol aria-label="History" className="divide-y text-sm">
+            // Focusable so the keyboard can scroll a long history.
+            <ol aria-label="History" tabIndex={0} className="divide-y text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary">
               {history.map(item => (
                 <li key={item.id} className="space-y-1 py-3 [overflow-wrap:anywhere]">
                   <div className="flex flex-wrap items-center gap-2">

@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ComponentProps } from 'react'
-import { vi, it, expect } from 'vitest'
+import { vi, it, expect, onTestFinished } from 'vitest'
 import type { useVariantSearch } from '../../../hooks/api/inventory'
 import { queryLoading, querySuccess } from '../../../test/queryHookFixtures'
 import type { PaginatedResponse, ProductVariantStock } from '../../../types/inventory'
@@ -10,6 +10,7 @@ import type { ReplenishmentItem } from '../../../types/purchasing'
 import { AddItemModal } from '../PurchaseOrderDetail/AddItemModal'
 import type { QuickCreateProductModal } from '../../../components/ui/QuickCreateProduct'
 import { VariantSearchSelect } from '../../../components/ui/VariantSearchSelect'
+import { Dialog, DialogContent, DialogTitle } from '../../../components/ui/dialog'
 
 const mockUseVariantSearch = vi.fn()
 
@@ -217,4 +218,55 @@ it('keeps the list inside the right edge of the dialog', async () => {
 
   // 500 wide dialog minus the 288 list, plus the scrolled distance.
   expect(screen.getByRole('dialog', { name: 'Choose variant' })).toHaveStyle({ left: '242px' })
+})
+
+function spyOnScrollIntoView() {
+  const spy = vi.spyOn(Element.prototype, 'scrollIntoView')
+  spy.mockClear()
+  onTestFinished(() => spy.mockRestore())
+  return spy
+}
+
+it('scrolls the list into view in a dialog, and again once results replace "Loading..."', async () => {
+  const scrollIntoView = spyOnScrollIntoView()
+  mockUseVariantSearch.mockReturnValue(queryLoading<PaginatedResponse<ProductVariantStock>>())
+  const ui = () => <div role="dialog" aria-label="Order"><VariantSearchSelect value="" onSelect={vi.fn()} /></div>
+  const { rerender } = render(ui())
+
+  await userEvent.click(screen.getByRole('button', { name: 'Select variant' }))
+
+  expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' })
+  expect(scrollIntoView.mock.contexts[0]).toBe(screen.getByRole('dialog', { name: 'Choose variant' }))
+  scrollIntoView.mockClear()
+  mockUseVariantSearch.mockReturnValue(querySuccess({ results: [mockVariant], count: 1, next: null, previous: null }))
+  rerender(ui())
+  expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'nearest' })
+})
+
+it('does not scroll the page when the list opens outside a dialog', async () => {
+  const scrollIntoView = spyOnScrollIntoView()
+  mockUseVariantSearch.mockReturnValue(querySuccess({ results: [], count: 0, next: null, previous: null }))
+  renderSelect()
+
+  await userEvent.click(screen.getByRole('button', { name: 'Select variant' }))
+
+  expect(scrollIntoView).not.toHaveBeenCalled()
+})
+
+it('opens the list in the scrolling body of a dialog, with Close outside it', async () => {
+  mockUseVariantSearch.mockReturnValue(querySuccess({ results: [], count: 0, next: null, previous: null }))
+  render(
+    <Dialog open>
+      <DialogContent aria-describedby={undefined}>
+        <DialogTitle>Order</DialogTitle>
+        <VariantSearchSelect value="" onSelect={vi.fn()} />
+      </DialogContent>
+    </Dialog>,
+  )
+
+  await userEvent.click(screen.getByRole('button', { name: 'Select variant' }))
+
+  const body = screen.getByRole('dialog', { name: 'Order' }).querySelector<HTMLElement>('[data-dialog-body]')
+  expect(body).toContainElement(screen.getByRole('dialog', { name: 'Choose variant' }))
+  expect(body).not.toContainElement(screen.getByRole('button', { name: 'Close' }))
 })

@@ -141,7 +141,7 @@ export function PurchaseOrderExportModal({ open, onClose, po }: Props) {
 
   return (
     <Dialog open={open} onOpenChange={o => !o && onClose()}>
-      <DialogContent className="max-w-5xl h-[90vh] flex flex-col p-0">
+      <DialogContent className="max-w-5xl h-[90vh]" bodyClassName="flex flex-1 flex-col p-0">
         <DialogHeader className="px-6 pt-5 pb-3 border-b shrink-0">
           <DialogTitle>Export PDF — {po.purchase_order_number}</DialogTitle>
         </DialogHeader>
